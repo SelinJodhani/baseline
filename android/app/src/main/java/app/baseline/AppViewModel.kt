@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.baseline.data.AppSettings
 import app.baseline.data.DataState
+import app.baseline.data.DemoData
 import app.baseline.data.Journal
 import app.baseline.data.LifeMode
 import app.baseline.data.Repository
@@ -12,6 +13,7 @@ import app.baseline.insight.Focus
 import app.baseline.notify.Notifier
 import app.baseline.insight.InsightEngine
 import app.baseline.insight.Insights
+import app.baseline.insight.Patterns
 import app.baseline.widget.TodayWidget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
@@ -19,6 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -49,9 +52,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val settings: StateFlow<AppSettings?> = store.settings.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val data: StateFlow<DataState> = repo.state
 
-    val model: StateFlow<Model?> = combine(repo.state, store.settings, journalStore.journal) { d, s, j ->
+    val model: StateFlow<Model?> = combine(repo.state, store.settings, journalStore.journal) { d, s, j0 ->
+        // Demo mode shows a demo journal (tags, answers) underneath whatever you tap yourself.
+        val j = if (s.demo) DemoData.journal().let { demo -> j0.copy(entries = demo.entries + j0.entries) } else j0
         d.summary?.let { sum -> InsightEngine(sum, s, journal = j).let { e -> Model(e, e.compute(), d, s, j) } }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** Patterns (tags → next night), recomputed off the main thread when the data or journal changes. */
+    val patterns: StateFlow<Patterns.Result?> = model
+        .map { m -> m?.let { Patterns.compute(it.engine, it.journal, it.insights.today) } }
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** The local date journal entries are filed under: the data's own "today" (its timezone), else the phone's. */
     private fun journalDay(): LocalDate = model.value?.insights?.today ?: LocalDate.now()

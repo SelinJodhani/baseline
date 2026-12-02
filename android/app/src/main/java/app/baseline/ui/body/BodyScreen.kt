@@ -54,6 +54,7 @@ fun BodyScreen(m: Model, onRefresh: () -> Unit, onMetric: (Metric) -> Unit, onLa
         item { ScreenTitle("Body", "Every signal, with the story behind it") }
         item { app.baseline.ui.healthspan.HealthspanEntry(m, onHealthspan) }
         item { app.baseline.ui.recap.RecapEntry(m, onRecap) }
+        item { PatternsSection() }
         item { app.baseline.labs.ui.LabsEntries(onLabs, onBodyComp) }
         groups.forEach { (title, metrics) ->
             val shown = metrics.filter { it in available }

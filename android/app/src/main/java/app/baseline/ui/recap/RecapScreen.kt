@@ -35,15 +35,18 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import app.baseline.Model
 import app.baseline.insight.Level
+import app.baseline.insight.Patterns
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.baseline.insight.Recap
 import app.baseline.labs.ui.OverlayPage
 import app.baseline.ui.common.SectionCard
 import app.baseline.ui.theme.Brand
 
 /** The recap for the week [Recap.weekEnd] points at on the model's today. */
-fun recapOf(m: Model): Recap {
+fun recapOf(m: Model, patterns: Patterns.Result?): Recap {
     val end = Recap.weekEnd(m.insights.today)
-    return Recap.of(m.engine, m.insights, m.journal, end, null)
+    return Recap.of(m.engine, m.insights, m.journal, end, patterns?.let(Patterns::tip))
 }
 
 private fun areaIcon(a: Recap.Area): ImageVector = when (a) {
@@ -54,7 +57,9 @@ private fun areaIcon(a: Recap.Area): ImageVector = when (a) {
 
 @Composable
 fun RecapScreen(m: Model, onBack: () -> Unit, onSeen: (String) -> Unit) {
-    val r = remember(m) { recapOf(m) }
+    val vm: app.baseline.AppViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val patterns by vm.patterns.collectAsStateWithLifecycle()
+    val r = remember(m, patterns) { recapOf(m, patterns) }
     LaunchedEffect(r.end) { onSeen(r.end.toString()) }
     val cs = MaterialTheme.colorScheme
     val h = Brand.health

@@ -24,6 +24,39 @@ import kotlin.random.Random
 object DemoData {
     private const val DAYS = 210
 
+    /** SplitMix64 finaliser: nearby seeds give unrelated streams (plain Random(seed) doesn't mix them well). */
+    private fun mix(x: Long): Long {
+        var z = x + -0x61c8864680b583ebL
+        z = (z xor (z ushr 30)) * -0x40a7b892e31b1a47L
+        z = (z xor (z ushr 27)) * -0x6b2fb644ecceee15L
+        return z xor (z ushr 31)
+    }
+
+    /** The demo person's drinks on [d] (a tag id), or null. Seeded by the date so data and journal agree every day. */
+    fun drinks(d: LocalDate): String? {
+        val r = Random(mix(d.toEpochDay() * 31 + 5))
+        if (r.nextDouble() >= 0.22) return null
+        return when (r.nextDouble()) { in 0.0..0.4 -> Tags.ALCOHOL_1; in 0.4..0.8 -> Tags.ALCOHOL_2; else -> Tags.ALCOHOL_3 }
+    }
+
+    /**
+     * The demo person's journal: 100 days answered, with drinks (which really do dip HRV, above), late meals and
+     * stressful days (which don't), and "Did you?" answers for the last three weeks. Yesterday is left open so
+     * Today shows the review row.
+     */
+    fun journal(today: LocalDate = LocalDate.now()): Journal {
+        var j = Journal()
+        val focuses = listOf("Keep it moderate", "A good day to train", "Make today a recovery day", "Get some steps in", "Steady day")
+        for (k in 2..100) {
+            val d = today.minusDays(k.toLong())
+            val r = Random(mix(d.toEpochDay() * 17 + 3))
+            val tags = listOfNotNull(drinks(d), Tags.LATE_MEAL.takeIf { r.nextDouble() < 0.25 }, Tags.STRESS.takeIf { r.nextDouble() < 0.15 })
+            j = j.withReviewed(d).withTags(d, tags)
+            if (k <= 21) j = j.withFocus(d, focuses[(d.toEpochDay() % focuses.size).toInt()]).withFocusDone(d, r.nextDouble() < 0.7)
+        }
+        return j
+    }
+
     fun generate(today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): Summary {
         val r = Random(7)
         val extra = Random(11)
@@ -54,8 +87,10 @@ object DemoData {
             // --- Recovery signals
             val hrvLn = ln(58.0) + 0.10 * fitness + 0.06 * sin(i * 2 * PI / 7) - 0.38 * ill +
                 (if (sleep.asleepMin < 400) -0.07 else 0.03) + r.gauss(0.0, 0.07)
-            val hrv = exp(hrvLn)
-            val rhr = 57.0 - 2.2 * fitness + 6.5 * ill + (if (sleep.asleepMin < 400) 1.2 else 0.0) + r.gauss(0.0, 1.1)
+            // A drink the evening before costs the demo person ~10% HRV and ~2 bpm (so Patterns has something real).
+            val drank = i < 120 && ill == 0.0 && drinks(date.minusDays(1)) != null
+            val hrv = exp(hrvLn - (if (drank) 0.11 else 0.0))
+            val rhr = 57.0 - 2.2 * fitness + 6.5 * ill + (if (sleep.asleepMin < 400) 1.2 else 0.0) + r.gauss(0.0, 1.1) + (if (drank) 1.8 else 0.0)
             val resp = 15.2 + 2.1 * ill + r.gauss(0.0, 0.25)
 
             // Phase 3 extras use their own generator so the original series stay identical.
