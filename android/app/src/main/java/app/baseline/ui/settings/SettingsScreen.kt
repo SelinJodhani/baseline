@@ -1,6 +1,15 @@
 package app.baseline.ui.settings
 
 import android.content.Intent
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -101,6 +110,17 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onConnect: () -> Unit) 
         return
     }
     fun open(url: String) = ctx.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+    val scope = rememberCoroutineScope()
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        val m = vm.model.value
+        if (uri == null || m?.data?.summary == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { ctx.contentResolver.openOutputStream(uri)?.use { app.baseline.data.Export.zip(it, m.data.summary, m.journal) } != null }.getOrDefault(false)
+            }
+            Toast.makeText(ctx, if (ok) "Exported" else "Couldn't save the file", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     when (page) {
         "bridge" -> SettingsPage("Bridge", onBack = { page = null }) {
@@ -240,6 +260,26 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onConnect: () -> Unit) 
         "updates" -> SettingsPage("Updates", onBack = { page = null }) {
             item { SectionCard { app.baseline.update.UpdateSettings() } }
         }
+        "privacy" -> SettingsPage("Privacy and data", onBack = { page = null }) {
+            item {
+                SettingsGroup {
+                    NavRow(Icons.Rounded.Download, "Export your data", "Days, sleeps and workouts as spreadsheets, plus everything as JSON") {
+                        exportLauncher.launch("baseline-export-${java.time.LocalDate.now()}.zip")
+                    }
+                }
+            }
+            item {
+                SectionCard {
+                    Text("Your data is yours", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "No account, no subscription, no paywall. Baseline reads your data from your own server (or Health Connect) and keeps it on this phone; it sends it nowhere else. " +
+                            "Nothing is sent to Google Gemini unless you turn on AI and tap Explain or add a lab report. Settings and your journal are encrypted on this phone and never backed up to the cloud.",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
         "about" -> SettingsPage("About", onBack = { page = null }) {
             item {
                 SectionCard {
@@ -286,6 +326,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onConnect: () -> Unit) 
                     NavRow(Icons.Rounded.AutoAwesome, "AI", if (s.aiEnabled) "On · Google Gemini" else "Off") { page = "ai" }
                     NavRow(Icons.Rounded.Person, "About you", listOfNotNull(s.birthYear?.let { "Born $it" }, s.sex.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() }).joinToString(" · ").ifBlank { "Optional" }) { page = "you" }
                     NavRow(Icons.Rounded.Widgets, "Widgets", "Add Baseline to your home screen") { page = "widgets" }
+                    NavRow(Icons.Rounded.Lock, "Privacy and data", "Export, and what leaves your phone") { page = "privacy" }
                     NavRow(Icons.Rounded.SystemUpdate, "Updates", "Version ${BuildConfig.VERSION_NAME}") { page = "updates" }
                     NavRow(Icons.Rounded.Info, "About", "How it works and the source code") { page = "about" }
                 }
