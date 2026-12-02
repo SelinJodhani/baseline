@@ -44,6 +44,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -92,7 +93,7 @@ import java.time.ZonedDateTime
 @Composable
 fun TodayScreen(
     m: Model, onRefresh: () -> Unit, onSettings: () -> Unit, onMetric: (Metric) -> Unit, onTab: (Int) -> Unit,
-    onSync: () -> Unit = {}, onOpenZepp: () -> Unit = {},
+    onSync: () -> Unit = {}, onOpenZepp: () -> Unit = {}, onRecap: () -> Unit = {},
 ) {
     // Days back from today (0 = today). A past day is the same engine, run as of that evening.
     var back by rememberSaveable { mutableIntStateOf(0) }
@@ -119,12 +120,25 @@ fun TodayScreen(
     val vm: AppViewModel = viewModel()
     var showWhy by rememberSaveable { mutableStateOf(false) }
     var showModes by rememberSaveable { mutableStateOf(false) }
+    // The day the review sheet is open for (ISO), or null. A notification can ask for today's.
+    var reviewDay by rememberSaveable { mutableStateOf<String?>(null) }
+    val askedPage by vm.requestedPage.collectAsStateWithLifecycle()
+    LaunchedEffect(askedPage) {
+        if (askedPage == app.baseline.PAGE_REVIEW_TODAY) { reviewDay = m.insights.today.toString(); vm.consumePage() }
+    }
     val mode = m.insights.mode
     RefreshablePage(m.data.refreshing || m.data.syncing, onRefresh) {
         item { Header(m, onSettings, onTakeItEasy = { showModes = true }, back = 0, oldest = oldest, onDay = { back = it }) }
         item { app.baseline.update.UpdateBanner() }
         if (mode != null) item { ModeBanner(mode, m, onOff = { vm.setMode(null) }) }
         item { Hero(m, onWhy = { showWhy = true }) }
+        if (wantsReview(m)) item {
+            ReviewRow(onOpen = { reviewDay = m.insights.today.minusDays(1).toString() }, onDismiss = { vm.markReviewed(m.insights.today.minusDays(1)) })
+        }
+        val weekEnd = app.baseline.insight.Recap.weekEnd(m.insights.today).toString()
+        if (app.baseline.insight.Recap.offeredOn(m.insights.today, localHour(m)) && m.settings.recapSeenFor != weekEnd) item {
+            app.baseline.ui.recap.RecapRow(onRecap)
+        }
         if (fresh.showCard) item {
             FreshnessCard(m, fresh, onSync, onOpenZepp, onDismiss = {
                 m.data.summary?.freshness?.lastReadingAt?.let { t -> vm.update { it.copy(syncCardDismissedFor = t) } }
@@ -144,6 +158,14 @@ fun TodayScreen(
     }
     if (showWhy) WhySheet(m, onHistory = { showWhy = false; onMetric(Metric.Readiness) }, onDismiss = { showWhy = false })
     if (showModes) ModeSheet(mode, onPick = { vm.setMode(it); showModes = false }, onDismiss = { showModes = false })
+    reviewDay?.let { iso ->
+        val d = java.time.LocalDate.parse(iso)
+        ReviewSheet(
+            m.journal, d, isToday = d == m.insights.today,
+            onFocusDone = { vm.setFocusDone(d, it) }, onTags = { vm.setTags(d, it) },
+            onClose = { vm.markReviewed(d); reviewDay = null },
+        )
+    }
 }
 
 /** A finished day: its verdict, sleep, movement and overnight signals. No check-in, sync or brief. */

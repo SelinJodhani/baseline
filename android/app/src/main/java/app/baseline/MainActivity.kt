@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(intent: Intent?) {
         val tab = intent?.getIntExtra(EXTRA_TAB, -1) ?: -1
         if (tab >= 0) vm.openTab(tab)
+        intent?.getStringExtra(EXTRA_PAGE)?.let { vm.openPage(it); intent.removeExtra(EXTRA_PAGE) }
         val data = intent?.data
         if (data?.scheme == "baseline" && data.host == "connect") {
             val url = data.getQueryParameter("url").orEmpty()

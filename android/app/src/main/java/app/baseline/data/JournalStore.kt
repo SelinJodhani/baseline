@@ -34,14 +34,55 @@ enum class LifeMode(val label: String, val excludedFromBaseline: Boolean) {
 
 /**
  * What the user told us about one local date. [mode] is stamped once a mode span is settled, so history
- * survives turning a mode off. [tags] is reserved for context tags (alcohol, late meal…) in a later phase.
+ * survives turning a mode off. [tags] are [Tags] ids (plain strings, so an unknown one never breaks decoding).
+ * [focus] is the suggestion Today showed that day; [focusDone] is the next morning's "Did you?" answer.
+ * [reviewed] means the "How was this day?" row was answered or waved away. Every field needs a default:
+ * a decode failure would replace the whole journal.
  */
 @Serializable
 data class JournalEntry(
     val feel: Feel? = null,
     val mode: LifeMode? = null,
     val tags: List<String> = emptyList(),
+    val focus: String? = null,
+    val focusDone: Boolean? = null,
+    val reviewed: Boolean = false,
 )
+
+/** Context tags: things that might move tonight's sleep and HRV. Ids are stored; labels are for show. */
+object Tags {
+    const val ALCOHOL_1 = "alcohol_1"
+    const val ALCOHOL_2 = "alcohol_2"
+    const val ALCOHOL_3 = "alcohol_3"
+    const val LATE_CAFFEINE = "late_caffeine"
+    const val LATE_MEAL = "late_meal"
+    const val HARD_WORKOUT = "hard_workout"
+    const val STRESS = "stress"
+    const val TRAVEL = "travel"
+
+    val alcohol = listOf(ALCOHOL_1, ALCOHOL_2, ALCOHOL_3)
+    val others = listOf(LATE_CAFFEINE, LATE_MEAL, HARD_WORKOUT, STRESS, TRAVEL)
+    val all = alcohol + others
+
+    fun label(id: String): String = when (id) {
+        ALCOHOL_1 -> "1 drink"
+        ALCOHOL_2 -> "2 drinks"
+        ALCOHOL_3 -> "3+ drinks"
+        LATE_CAFFEINE -> "Late caffeine"
+        LATE_MEAL -> "Late meal"
+        HARD_WORKOUT -> "Hard workout"
+        STRESS -> "Stressful day"
+        TRAVEL -> "Travel"
+        else -> id
+    }
+
+    /** Picking a drink count replaces any other drink count; other tags toggle. */
+    fun toggle(current: List<String>, id: String): List<String> = when {
+        id in current -> current - id
+        id in alcohol -> current.filterNot { it in alcohol } + id
+        else -> current + id
+    }.sortedBy { all.indexOf(it).let { i -> if (i < 0) Int.MAX_VALUE else i } }
+}
 
 /** A mode turned on at [start] (ISO local date). It lasts until turned off, or [Journal.MODE_MAX_DAYS] days. */
 @Serializable
@@ -99,6 +140,22 @@ data class Journal(
         }
         return j.copy(mode = newMode?.let { ModeSpan(it, today.toString()) })
     }
+
+    fun tagsOn(d: LocalDate): List<String> = entry(d)?.tags.orEmpty()
+
+    fun withTags(d: LocalDate, tags: List<String>): Journal = edit(d) { it.copy(tags = tags) }
+
+    /** Remember the first real suggestion shown on [d]; later ones that day don't replace it. */
+    fun withFocus(d: LocalDate, title: String): Journal = edit(d) { if (it.focus != null) it else it.copy(focus = title) }
+
+    fun withFocusDone(d: LocalDate, done: Boolean?): Journal = edit(d) { it.copy(focusDone = done) }
+
+    fun withReviewed(d: LocalDate): Journal = edit(d) { it.copy(reviewed = true) }
+
+    /** Dates (ISO keys parsed) that carry at least one tag. */
+    fun taggedDates(): Map<LocalDate, List<String>> = entries.mapNotNull { (k, e) ->
+        if (e.tags.isEmpty()) null else runCatching { LocalDate.parse(k) }.getOrNull()?.let { it to e.tags }
+    }.toMap()
 
     private fun edit(d: LocalDate, f: (JournalEntry) -> JournalEntry): Journal {
         val k = d.toString()

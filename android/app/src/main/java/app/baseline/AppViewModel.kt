@@ -8,6 +8,7 @@ import app.baseline.data.DataState
 import app.baseline.data.Journal
 import app.baseline.data.LifeMode
 import app.baseline.data.Repository
+import app.baseline.insight.Focus
 import app.baseline.insight.InsightEngine
 import app.baseline.insight.Insights
 import app.baseline.widget.TodayWidget
@@ -32,6 +33,12 @@ data class Model(
 
 const val SYNC_AFTER_SEC = 10 * 60L
 
+/** Intent extra naming a page to open; values below. */
+const val EXTRA_PAGE = "baseline.page"
+const val PAGE_RECAP = "recap"
+/** The tag sheet for today (from the evening notification). */
+const val PAGE_REVIEW_TODAY = "review_today"
+
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val baseline = app as BaselineApp
     private val store = baseline.store
@@ -55,7 +62,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         TodayWidget.updateAll(getApplication())
     }
 
+    /** Answer "Did you?" for [d]'s suggestion (null clears it). */
+    fun setFocusDone(d: LocalDate, done: Boolean?) = viewModelScope.launch { journalStore.update { it.withFocusDone(d, done) } }
+
+    /** Replace [d]'s context tags. */
+    fun setTags(d: LocalDate, tags: List<String>) = viewModelScope.launch { journalStore.update { it.withTags(d, tags) } }
+
+    /** The review row for [d] was answered or waved away; don't ask again. */
+    fun markReviewed(d: LocalDate) = viewModelScope.launch { journalStore.update { it.withReviewed(d) } }
+
     init {
+        // Remember the day's first real suggestion so tomorrow can ask "Did you?" about it.
+        viewModelScope.launch {
+            model.collect { m ->
+                val i = m?.insights ?: return@collect
+                val kind = i.focus.kind
+                if (i.mode != null || kind == Focus.Kind.Calibrate || kind == Focus.Kind.Sick) return@collect
+                if (m.journal.entry(i.today)?.focus == null) journalStore.update { it.withFocus(i.today, i.focus.title) }
+            }
+        }
         viewModelScope.launch {
             repo.loadInitial()
             val s = store.settings.first()
@@ -116,6 +141,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             AppSettings(
                 theme = it.theme, dynamicColor = it.dynamicColor, sleepNeedMin = it.sleepNeedMin, stepGoal = it.stepGoal,
                 weeklyActiveGoal = it.weeklyActiveGoal, calmMode = it.calmMode, holdSleepScoreUntilAfternoon = it.holdSleepScoreUntilAfternoon,
+                notifyMorning = it.notifyMorning, notifyMorningUnusualOnly = it.notifyMorningUnusualOnly, notifySignals = it.notifySignals,
+                notifyWindDown = it.notifyWindDown, notifyEvening = it.notifyEvening, eveningMinute = it.eveningMinute,
+                notifyRecap = it.notifyRecap, quietStartMin = it.quietStartMin, quietEndMin = it.quietEndMin,
+                appLock = it.appLock, hideInRecents = it.hideInRecents,
             )
         }
         journalStore.clear()
@@ -129,6 +158,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val requestedTab: StateFlow<Int?> = _requestedTab
     fun openTab(tab: Int) { _requestedTab.value = tab }
     fun consumeTab() { _requestedTab.value = null }
+
+    private val _requestedPage = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    /** A page a notification asked to open ([PAGE_RECAP], [PAGE_REVIEW_TODAY]); AppRoot consumes it. */
+    val requestedPage: StateFlow<String?> = _requestedPage
+    fun openPage(page: String) { _requestedPage.value = page }
+    fun consumePage() { _requestedPage.value = null }
 
     /** A pairing link the user opened: (url, token) to prefill the connect form. */
     val pairing = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, String>?>(null)

@@ -174,7 +174,7 @@ data class Insights(
 
 class InsightEngine(
     private val s: Summary,
-    private val settings: AppSettings,
+    val settings: AppSettings,
     now: Instant = Instant.now(),
     private val journal: Journal = Journal(),
 ) {

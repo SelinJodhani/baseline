@@ -66,6 +66,27 @@ data class AppSettings(
      * the UTC date of the first reading). See HcPlanner.googleHrvShift.
      */
     val healthConnectGoogleHrv: Boolean = false,
+    /** Read everything from Health Connect on this phone instead of a bridge (no server needed). */
+    val hcOnly: Boolean = false,
+    /** Opt-in notifications. All off until turned on in Settings → Notifications. */
+    val notifyMorning: Boolean = false,
+    /** Morning brief only when the day looks unusual (Recover / Push, sleep debt, signals off). */
+    val notifyMorningUnusualOnly: Boolean = true,
+    val notifySignals: Boolean = false,
+    val notifyWindDown: Boolean = false,
+    val notifyEvening: Boolean = false,
+    /** Minutes after midnight for the evening "anything worth tagging?" nudge. */
+    val eveningMinute: Int = 21 * 60 + 30,
+    val notifyRecap: Boolean = false,
+    /** Quiet hours, minutes after midnight; nothing is posted between start and end. */
+    val quietStartMin: Int = 22 * 60 + 30,
+    val quietEndMin: Int = 7 * 60,
+    /** Ask for fingerprint or the screen lock when opening Baseline. */
+    val appLock: Boolean = false,
+    /** Blank Baseline's thumbnail in Recents. */
+    val hideInRecents: Boolean = false,
+    /** The week (its last day, ISO) whose recap was opened; the Today row stays away after that. */
+    val recapSeenFor: String = "",
 )
 
 /**
