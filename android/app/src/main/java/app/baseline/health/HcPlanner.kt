@@ -309,6 +309,12 @@ object HcPlanner {
     fun holdNight(n: Night, vitals: String?, prev: NightMark?, writtenBefore: Boolean, now: Long): Boolean =
         prev == null && !writtenBefore && vitals == "h0o0s0" && now < n.end + NIGHT_HOLD_SEC
 
+    /**
+     * Key for a night's HRV or SpO₂ reading taken at [t]: revision 0 keeps the plain form; a night whose readings went
+     * in again carries its revision, so the new copies never share an id with the deleted ones (an edit, to Google Health).
+     */
+    fun nightReadingKey(t: Long, rev: Int): String = if (rev <= 0) "$t" else "$t-r$rev"
+
     /** Client id of a night's sleep record: revision 0 keeps the form every earlier version used. */
     fun sleepId(gen: Int, start: Long, rev: Int): String = recordId("sleep", gen, if (rev <= 0) "$start" else "$start-r$rev")
 

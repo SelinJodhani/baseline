@@ -109,6 +109,12 @@ class HealthConnectSync(private val context: Context, private val repo: Reposito
         val gen: Int = 0,
         /** After a rewrite: read back Baseline's heart rate once and add any clock hours that never arrived. */
         val hrCheck: Boolean = false,
+        /**
+         * v0.8.1, once: the recent nights went out again whole (readings under new ids, then the night). v0.7.6 and
+         * earlier rewrote a night's HRV and SpO₂ under the same ids when Zepp moved its end, and Google Health drops
+         * records once they're edited (2 Dec 2026: SpO₂ "No data" even after 0.8.0 re-sent the night).
+         */
+        val nightsRepaired: Boolean = false,
     )
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -285,7 +291,7 @@ class HealthConnectSync(private val context: Context, private val repo: Reposito
         // Recent nights have their readings looked at every run (and any night whose readings still need writing): a
         // night whose span or readings changed after it went out is sent again under a new id (HcPlanner.nightMark),
         // and a brand-new night with none of its readings in yet waits for them (HcPlanner.holdNight).
-        class Plan(val n: HcPlanner.Night, val mark: HcPlanner.NightMark, val samples: Samples?, val readingsChanged: Boolean)
+        class Plan(val n: HcPlanner.Night, val mark: HcPlanner.NightMark, val samples: Samples?, val rewriteReadings: Boolean)
         val plans = mutableListOf<Plan>()
         for (n in HcPlanner.settledNights(summary, historyStart, lastReading, now)) {
             val prev = HcPlanner.NightMark.decode(written["baseline-nightmark-${n.start}"])
@@ -299,10 +305,13 @@ class HealthConnectSync(private val context: Context, private val repo: Reposito
             val vitals = s?.let { HcPlanner.nightVitals(n, HcPlanner.points(it.hrv, 1.0, 200.0), HcPlanner.points(it.spo2, 50.0, 100.0), skin) }
             if (HcPlanner.holdNight(n, vitals, prev, writtenBefore, now)) continue
             var mark = HcPlanner.nightMark(prev, HcPlanner.nightBase(n), vitals, writtenBefore, recent)
-            if (resendAll && (prev != null || writtenBefore)) mark = mark.copy(rev = (prev?.rev ?: 0) + 1)
-            // HRV and SpO₂ are rewritten only when their own readings changed (not when skin temperature turned up).
+            val repair = !st.nightsRepaired && recent && (prev != null || writtenBefore)
+            if ((resendAll || repair) && (prev != null || writtenBefore)) mark = mark.copy(rev = (prev?.rev ?: 0) + 1)
+            // HRV and SpO₂ go in again (under new ids) when their own readings changed — not when skin temperature
+            // turned up — and once for the recent nights (State.nightsRepaired).
             val readings = { v: String -> v.substringBefore('s') }
-            plans += Plan(n, mark, s, prev != null && vitals != null && prev.vitals.isNotEmpty() && readings(vitals) != readings(prev.vitals))
+            val changed = prev != null && vitals != null && prev.vitals.isNotEmpty() && readings(vitals) != readings(prev.vitals)
+            plans += Plan(n, mark, s, changed || repair)
         }
         val nights = plans.map { it.n }
         val replaced = mutableListOf<String>()
@@ -347,21 +356,23 @@ class HealthConnectSync(private val context: Context, private val repo: Reposito
                 save(st)
             }
         }
-        if (googleHrv) for (p in plans) {
+        if (googleHrv) for (plan in plans) {
             // Each night's HRV and SpO₂, placed so Google Health files the night under the wake-up day: the readings
             // from before midnight UTC line up just after it, the rest keep their times (HcPlanner.googleNight). Nothing
             // lands after the night ends, so they're written in the same run as the night itself (which goes in after
-            // them). Each kind is tracked on its own; a night is written again only when it moved or Zepp's readings
-            // for it changed, and then Baseline's own readings inside it are cleared first.
-            val n = p.n
+            // them). Each kind is tracked on its own; a night's readings go in again only when it moved or Zepp's
+            // readings for it changed, and then whole: Baseline's own readings inside the night are deleted and written
+            // under new ids (the night's revision, HcPlanner.nightReadingKey), never edited, because Google Health
+            // drops a record once it has been edited. The night itself then goes out again too (its revision moved).
+            val n = plan.n
             val fingerprint = "${n.start}|${n.end}|"
             val hrvKey = "baseline-hrvnight-${n.start}"
             val spo2Key = "baseline-spo2night-${n.start}"
-            val hrvDone = written[hrvKey]?.startsWith(fingerprint) == true && !p.readingsChanged
-            val spo2Done = written[spo2Key]?.startsWith(fingerprint) == true && !p.readingsChanged
+            val hrvDone = written[hrvKey]?.startsWith(fingerprint) == true && !plan.rewriteReadings
+            val spo2Done = written[spo2Key]?.startsWith(fingerprint) == true && !plan.rewriteReadings
             if (hrvDone && spo2Done) continue
             _status.update { it.copy(progress = "Lining up the night of ${Instant.ofEpochSecond(n.end).atZone(zone).toLocalDate()}…") }
-            val s = p.samples ?: repo.fetchSamples(n.start, n.end)
+            val s = plan.samples ?: repo.fetchSamples(n.start, n.end)
             val inside = TimeRangeFilter.between(at(n.start), at(n.end))
             fun place(pts: List<HcPlanner.Point>) = HcPlanner.googleNight(n, pts, zone).ifEmpty {
                 pts.filter { it.t >= n.start && it.t < n.end }.map { it.t to it }
@@ -369,7 +380,7 @@ class HealthConnectSync(private val context: Context, private val repo: Reposito
             if (!hrvDone) {
                 if (written[hrvKey] != null) client.deleteRecords(HeartRateVariabilityRmssdRecord::class, inside)
                 val records = place(HcPlanner.points(s.hrv, 1.0, 200.0)).mapNotNull { (orig, p) ->
-                    build { HeartRateVariabilityRmssdRecord(at(p.t), off(p.t, zone), p.v, Metadata.autoRecorded(dev, HcPlanner.recordId("hrv", st.gen, orig), 1)) }
+                    build { HeartRateVariabilityRmssdRecord(at(p.t), off(p.t, zone), p.v, Metadata.autoRecorded(dev, HcPlanner.recordId("hrv", st.gen, HcPlanner.nightReadingKey(orig, plan.mark.rev)), 1)) }
                 }
                 put(records)
                 count("HRV", records.size)
@@ -378,7 +389,7 @@ class HealthConnectSync(private val context: Context, private val repo: Reposito
             if (!spo2Done) {
                 if (written[spo2Key] != null) client.deleteRecords(OxygenSaturationRecord::class, inside)
                 val records = place(HcPlanner.points(s.spo2, 50.0, 100.0)).mapNotNull { (orig, p) ->
-                    build { OxygenSaturationRecord(at(p.t), off(p.t, zone), Percentage(p.v), Metadata.autoRecorded(dev, HcPlanner.recordId("spo2", st.gen, orig), 1)) }
+                    build { OxygenSaturationRecord(at(p.t), off(p.t, zone), Percentage(p.v), Metadata.autoRecorded(dev, HcPlanner.recordId("spo2", st.gen, HcPlanner.nightReadingKey(orig, plan.mark.rev)), 1)) }
                 }
                 put(records)
                 count("SpO₂", records.size)
@@ -446,6 +457,7 @@ class HealthConnectSync(private val context: Context, private val repo: Reposito
             },
             nights = nightSpans, days = dayProgress.filterKeys { it >= sinceDate.toString() },
             scheme = if (resendAll) 7 else st.scheme,
+            nightsRepaired = true,
         ))
         return counts
     }
@@ -465,19 +477,25 @@ class HealthConnectSync(private val context: Context, private val repo: Reposito
         outcome.exceptionOrNull()?.let { describe(it) }
     }
 
-    /** Forget what was written so the next run copies the whole history window again (records update in place). */
+    /**
+     * Copy the whole history window again (after a longer one was picked). Everything Baseline wrote that carries a
+     * reading or a per-day value is deleted and written again under new ids (a new generation): Google Health drops
+     * records once they're edited, so nothing is rewritten in place. The nights then go out again under the new
+     * generation's ids (after their readings), and Google Health works their vitals out afresh. Workouts, weigh-ins
+     * and resting heart rate keep their fingerprints: only new ones get added.
+     */
     suspend fun recopy(): String? {
-        // Readings and daily totals are add-only, so they're deleted and written again rather than re-sent (Google
-        // Health drops updated records). Nights, vitals and workouts keep their fingerprints: only new ones get added.
         mutex.withLock {
             withContext(Dispatchers.IO) {
                 val everything = TimeRangeFilter.between(Instant.EPOCH, Instant.now().plusSeconds(2 * 86_400L))
                 for (type in listOf(HeartRateRecord::class, HeartRateVariabilityRmssdRecord::class, OxygenSaturationRecord::class,
-                    StepsRecord::class, DistanceRecord::class, ActiveCaloriesBurnedRecord::class)) client.deleteRecords(type, everything)
+                    RespiratoryRateRecord::class, StepsRecord::class, DistanceRecord::class, ActiveCaloriesBurnedRecord::class)) client.deleteRecords(type, everything)
+                if (canWriteSkin()) client.deleteRecords(SkinTemperatureRecord::class, everything)
                 val st = load()
+                val redo = listOf("baseline-hrvnight-", "baseline-spo2night-", "baseline-breathing-", "baseline-skintemp-")
                 save(st.copy(
                     hrUntil = 0, hrvUntil = 0, spo2Until = 0, days = emptyMap(), gen = st.gen + 1, hrCheck = true,
-                    written = st.written.filterKeys { !it.startsWith("baseline-hrvnight-") },
+                    written = st.written.filterKeys { k -> redo.none { k.startsWith(it) } },
                 ))
             }
         }

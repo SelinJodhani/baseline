@@ -245,6 +245,10 @@ class HcPlannerTest {
         assertEquals("baseline-sleep-g7-${dec2.start}-r1", HcPlanner.sleepId(7, dec2.start, second.rev))
         // SpO₂ arrived late: again.
         assertEquals(2, HcPlanner.nightMark(second, moved, "h320o80s1", writtenBefore = true, recent = true).rev)
+        // Its readings, when they go in again, never reuse an id (Google Health drops edited records).
+        assertEquals("1796180100", HcPlanner.nightReadingKey(1796180100, 0))
+        assertEquals("1796180100-r2", HcPlanner.nightReadingKey(1796180100, 2))
+        assertEquals("baseline-spo2-g7-1796180100-r2", HcPlanner.recordId("spo2", 7, HcPlanner.nightReadingKey(1796180100, 2)))
         // The mark survives the round trip through the saved state.
         assertEquals(second, HcPlanner.NightMark.decode(second.encode()))
         assertNull(HcPlanner.NightMark.decode("garbage"))
