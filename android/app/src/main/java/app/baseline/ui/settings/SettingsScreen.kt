@@ -344,7 +344,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onConnect: () -> Unit) 
                 SettingsGroup {
                     ToggleRow(
                         Icons.Rounded.Fingerprint, "App lock",
-                        "Fingerprint or your screen lock to open Baseline, again after a minute away. Widgets still show your words, so use calm mode if that matters",
+                        "Fingerprint or screen lock to open Baseline, and again after a minute away",
                         s.appLock,
                     ) { c ->
                         if (!c) vm.update { it.copy(appLock = false) }
@@ -372,7 +372,8 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onConnect: () -> Unit) 
                     Spacer(Modifier.height(6.dp))
                     Text(
                         "No account, no subscription, no paywall. Baseline reads your data from your own server (or Health Connect) and keeps it on this phone; it sends it nowhere else. " +
-                            "Nothing is sent to Google Gemini unless you turn on AI and tap Explain or add a lab report. Settings and your journal are encrypted on this phone and never backed up to the cloud.",
+                            "Nothing is sent to Google Gemini unless you turn on AI and tap Explain or add a lab report. Settings and your journal are encrypted on this phone and never backed up to the cloud. " +
+                            "The app lock doesn't cover home-screen widgets; turn on calm mode to keep numbers off them.",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

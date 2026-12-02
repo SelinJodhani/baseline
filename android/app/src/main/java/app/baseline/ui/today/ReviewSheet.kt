@@ -55,7 +55,9 @@ fun wantsReview(m: Model): Boolean {
     val e = m.journal.entry(y)
     if (e?.reviewed == true) return false
     if (m.journal.activeMode(m.insights.today) != null) return false
-    return e?.focus != null || m.journal.entries.isNotEmpty()
+    // Anything filed before today means Baseline was in use then; today's own entry doesn't count.
+    val todayKey = m.insights.today.toString()
+    return e?.focus != null || m.journal.entries.keys.any { it < todayKey }
 }
 
 /** One quiet line under the hero; it disappears once yesterday is answered or waved away. */
@@ -116,7 +118,7 @@ fun ReviewSheet(
                 }
             }
             Spacer(Modifier.height(20.dp))
-            Text("Anything that might matter tonight?", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+            Text(if (isToday) "Anything that might affect tonight?" else "Anything that might have affected last night?", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
             Spacer(Modifier.height(2.dp))
             Text(
                 "Tag a few weeks of days and Baseline shows what actually moves your sleep and HRV.",

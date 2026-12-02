@@ -90,7 +90,7 @@ fun RecapScreen(m: Model, onBack: () -> Unit, onSeen: (String) -> Unit) {
                         Icon(Icons.Rounded.TaskAlt, null, tint = cs.primary, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(14.dp))
                         Text(
-                            "You followed $done of $asked suggestions you answered for.",
+                            "You did $done of the $asked suggestions you answered.",
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
