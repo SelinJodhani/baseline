@@ -46,7 +46,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 SCHEMA = "baseline.v1"
 
 LONG_TYPES = "daily_activity,recovery,pai,sleep,workouts,vo2max,weight,training_load"
@@ -452,9 +452,10 @@ def merge_readings(primary: list[tuple[int, float]], extra: list[tuple[int, floa
 
 def build_summary(long_doc: dict, short_doc: dict, *, start: str, end: str,
                   data_modified: float | None, hr_doc: dict | None = None, hr_from: str | None = None,
-                  extra_docs: list[dict] | None = None) -> dict:
+                  extra_docs: list[dict] | None = None, skin: dict[str, float] | None = None) -> dict:
     """`hr_doc` is an optional --detail full heart_rate export starting on local date `hr_from`. `extra_docs` are
-    long exports from other accounts' libraries, merged in under the primary one."""
+    long exports from other accounts' libraries, merged in under the primary one. `skin` is the nightly skin
+    temperature deviation (°C) by date ([skin_temps]), added to the days in range as `skinTempDelta`."""
     ld, sd = long_doc.get("data", {}), short_doc.get("data", {})
     days = build_days(ld.get("daily_metrics", []))
     sessions = ld.get("sleep_sessions", [])
@@ -483,6 +484,15 @@ def build_summary(long_doc: dict, short_doc: dict, *, start: str, end: str,
                 by_date[date] = {"date": date}
                 days.append(by_date[date])
             by_date[date].update(extra)
+        days.sort(key=lambda d: d["date"])
+    if skin:
+        by_date = {d["date"]: d for d in days}
+        for date, delta in skin.items():
+            if start <= date <= end:
+                if date not in by_date:
+                    by_date[date] = {"date": date}
+                    days.append(by_date[date])
+                by_date[date]["skinTempDelta"] = delta
         days.sort(key=lambda d: d["date"])
     last_points = [r[0] for s in hourly.values() for r in s]
     last_points += [s["end"] for s in sleeps]
@@ -576,9 +586,12 @@ class SummaryCache:
                         hr_doc = merge_readings(hr_doc, self.minute_hr(today, hx))
                 except Exception as exc:  # an extra library never blocks the main one
                     log.warning("extra library %s skipped: %s", folder, exc)
+            skin: dict[str, float] = {}
+            for folder in [d for d, _, _ in self.extras] + [self.data_dir]:  # the main library last: it wins
+                skin.update(skin_temps(folder))
             summary = build_summary(long_doc, short_doc, start=start, end=end, data_modified=mtime,
-                                    hr_doc=hr_doc, hr_from=hr_from, extra_docs=extra_docs)
-            summary["capabilities"] = {"sync": self.sync_enabled, "samples": True}
+                                    hr_doc=hr_doc, hr_from=hr_from, extra_docs=extra_docs, skin=skin)
+            summary["capabilities"] = {"sync": self.sync_enabled, "samples": True, "skinTemp": True}
             body = json.dumps(summary, separators=(",", ":"), ensure_ascii=False).encode()
             entry = (etag, body, gzip.compress(body, 6))
             self.entries[days] = entry
@@ -639,6 +652,57 @@ def device_name(data_dir: str) -> str | None:
     except (OSError, ValueError, AttributeError):
         pass
     return None
+
+
+SKIN_CALIBRATING = 32767  # skinTempBaseLine while the watch is still learning the wearer's normal
+
+
+def skin_temps(data_dir: str) -> dict[str, float]:
+    """Nightly skin-temperature deviation from the wearer's baseline in °C, by local date (the wake-up day).
+
+    ZeppBridge keeps only the 0–100 score (`skin_temp_readiness`); the deviation itself is in the raw daily readiness
+    record it stores (`events:readiness:watch_score:day:<date>`): `skinTempCalibrated` in hundredths of a °C. Nights
+    still calibrating are left out. When a day was re-sent the newest copy (`timestampUpdate`) wins. Read-only: the
+    database is opened with mode=ro, and an unreadable library just yields nothing.
+    """
+    import sqlite3
+    import zlib
+    best: dict[str, tuple[int, float]] = {}
+    path = os.path.join(data_dir, "zepp.db")
+    if not os.path.exists(path):
+        return {}
+    try:
+        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
+        try:
+            rows = db.execute(
+                "select source_key, payload, payload_zip from raw_records where stream = 'daily_summary' "
+                "and source_key like 'events:readiness:watch_score:day:%'").fetchall()
+        finally:
+            db.close()
+    except sqlite3.Error as exc:
+        log.warning("skin temperature: can't read %s: %s", path, exc)
+        return {}
+    for key, payload, payload_zip in rows:
+        date = key.rsplit(":", 1)[-1]
+        try:
+            dt.date.fromisoformat(date)
+            doc = json.loads(zlib.decompress(payload_zip) if payload_zip else payload)
+        except (ValueError, TypeError, zlib.error):
+            continue
+        items = doc.get("items") if isinstance(doc, dict) else None
+        for item in items if isinstance(items, list) else []:
+            value = item.get("value") if isinstance(item, dict) else None
+            entries = value.get("samples") if isinstance(value, dict) and isinstance(value.get("samples"), list) else [value]
+            for s in entries:
+                if not isinstance(s, dict):
+                    continue
+                cal, base = s.get("skinTempCalibrated"), s.get("skinTempBaseLine")
+                if not isinstance(cal, (int, float)) or base == SKIN_CALIBRATING or abs(cal) > 500:
+                    continue
+                stamp = s.get("timestampUpdate") or s.get("timestamp") or 0
+                if date not in best or stamp >= best[date][0]:
+                    best[date] = (stamp, round(cal / 100.0, 2))
+    return {d: v for d, (_, v) in sorted(best.items())}
 
 
 class SampleSource:

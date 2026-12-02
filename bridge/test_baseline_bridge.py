@@ -325,6 +325,31 @@ class SamplesTest(unittest.TestCase):
                 json.dump({"profiles": [{"name": "157", "canonical_name": "Amazfit Helio Strap"}]}, f)
             self.assertEqual(b.device_name(d), "Amazfit Helio Strap")
 
+    def test_skin_temps(self):
+        import sqlite3
+        import zlib
+
+        def rec(date, cal, base, update):
+            v = {"skinTempCalibrated": cal, "skinTempBaseLine": base, "skinTempScore": 90, "timestampUpdate": update}
+            return (f"events:readiness:watch_score:day:{date}", zlib.compress(json.dumps({"items": [{"value": v}]}).encode()))
+
+        with tempfile.TemporaryDirectory() as d:
+            db = sqlite3.connect(os.path.join(d, "zepp.db"))
+            db.execute("create table raw_records (stream text, source_key text, payload text, payload_zip blob)")
+            rows = [rec("2026-11-30", -4, 8, 1), rec("2026-12-01", 21, 8, 5), rec("2026-12-01", 30, 8, 2),
+                    rec("2026-01-11", 0, 32767, 1)]
+            db.executemany("insert into raw_records values ('daily_summary', ?, '', ?)", rows)
+            db.execute("insert into raw_records values ('daily_summary', 'events:DailyHealth:summary:day:2026-12-01', '{}', null)")
+            db.commit()
+            db.close()
+            # The newest copy of a day wins; calibrating nights and other records are left out; 0.01 °C -> °C.
+            self.assertEqual(b.skin_temps(d), {"2026-11-30": -0.04, "2026-12-01": 0.21})
+        self.assertEqual(b.skin_temps("/nonexistent"), {})
+        s = b.build_summary(LONG, SHORT, start="2026-01-01", end="2026-01-02", data_modified=None,
+                            skin={"2026-01-02": 0.3, "2025-12-31": 1.0})
+        self.assertEqual({d["date"]: d.get("skinTempDelta") for d in s["days"]}.get("2026-01-02"), 0.3)
+        self.assertNotIn("2025-12-31", {d["date"] for d in s["days"]})
+
     def test_window(self):
         self.assertEqual(b.parse_window("", 1000000), (1000000 - 86400, 1000000))
         self.assertEqual(b.parse_window("from=10&to=20", 1000000), (10, 20))
