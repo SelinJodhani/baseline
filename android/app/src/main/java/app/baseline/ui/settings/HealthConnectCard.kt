@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.LaunchedEffect
@@ -69,10 +70,11 @@ fun HealthConnectCard(vm: AppViewModel, s: AppSettings, bridgeHasSamples: Boolea
     var zeppWrites by remember { mutableStateOf(emptyList<String>()) }
     var note by remember { mutableStateOf<String?>(null) }
     var confirmRemove by remember { mutableStateOf(false) }
+    var skinMissing by remember { mutableStateOf(false) }
 
     // Re-check on every return: people flip these in Health Connect's own screens.
     LifecycleResumeEffect(Unit) {
-        scope.launch { granted = sync.hasPermissions() }
+        scope.launch { granted = sync.hasPermissions(); skinMissing = sync.skinNotAllowed() }
         zeppWrites = if (available) HealthConnectSync.zeppWrites(ctx) else emptyList()
         onPauseOrDispose { }
     }
@@ -88,6 +90,12 @@ fun HealthConnectCard(vm: AppViewModel, s: AppSettings, bridgeHasSamples: Boolea
         } else {
             note = "Baseline needs every one of these to be the single source. Nothing was written."
         }
+        skinMissing = HealthConnectSync.skinAvailable(ctx) && HealthConnectSync.SKIN_PERMISSION !in got
+    }
+    // Skin temperature came later (v0.7.7) and is optional, so it's asked for on its own.
+    val askSkin = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { got ->
+        skinMissing = HealthConnectSync.SKIN_PERMISSION !in got
+        if (!skinMissing) scope.launch { sync.run() }
     }
     val on = s.healthConnect && granted == true
 
@@ -110,7 +118,7 @@ fun HealthConnectCard(vm: AppViewModel, s: AppSettings, bridgeHasSamples: Boolea
         }
         SettingsGroup {
             ToggleRow(Icons.Rounded.MonitorHeart, "Copy Zepp data", "Heart rate, HRV, sleep, steps, workouts and more", on) { want ->
-                if (want) ask.launch(HealthConnectSync.PERMISSIONS) else vm.update { it.copy(healthConnect = false) }
+                if (want) ask.launch(HealthConnectSync.permissionsToAsk(ctx)) else vm.update { it.copy(healthConnect = false) }
             }
             if (on) {
                 val failed = status.lastError != null && !status.running
@@ -126,6 +134,11 @@ fun HealthConnectCard(vm: AppViewModel, s: AppSettings, bridgeHasSamples: Boolea
         if (on) {
             GroupLabel("Options")
             SettingsGroup {
+                if (skinMissing) {
+                    NavRow(Icons.Rounded.Thermostat, "Allow skin temperature", "Adds Zepp's nightly skin temperature to your vitals") {
+                        askSkin.launch(setOf(HealthConnectSync.SKIN_PERMISSION))
+                    }
+                }
                 ToggleRow(
                     Icons.Rounded.Schedule, "Date HRV and SpO₂ for Google Health", "Files each night under the day you woke up",
                     s.healthConnectGoogleHrv, enabled = !status.running,

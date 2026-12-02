@@ -36,6 +36,8 @@ data class Capabilities(
     val sync: Boolean = false,
     /** Bridge 0.6+: `/api/v1/samples` serves raw readings (used to write Health Connect). */
     val samples: Boolean = false,
+    /** Bridge 0.7+: days carry Zepp's nightly skin-temperature deviation (`skinTempDelta`). */
+    val skinTemp: Boolean = false,
 )
 
 @Serializable
@@ -89,6 +91,8 @@ data class Day(
     val minHr: Double? = null,
     /** Bridge 0.4+: Fitbit-style Active Zone Minutes from minute heart rate (fat burn ×1, cardio and peak ×2). */
     val azm: Double? = null,
+    /** Bridge 0.7+: the night's skin temperature against the wearer's baseline, °C (filed under the wake-up day). */
+    val skinTempDelta: Double? = null,
 ) {
     val localDate: LocalDate get() = LocalDate.parse(date)
 }

@@ -225,6 +225,59 @@ class HcPlannerTest {
         assertEquals(listOf(t("2026-11-25T06:00"), t("2026-11-25T09:30")), HcPlanner.googleNight(late, pts, ist).map { it.second.t })
     }
 
+    // The night of 1–2 Dec 2026: first written at 9:51 ending 7:14, then Zepp had it ending at 7:15.
+    private val dec2 = HcPlanner.Night(t("2026-12-02T00:32"), t("2026-12-02T07:14"), emptyList(), 71)
+
+    @Test fun `a night that changes after it went out is sent again under a new id`() {
+        val base = HcPlanner.nightBase(dec2)
+        // New night: revision 0, the id every earlier version used.
+        val first = HcPlanner.nightMark(null, base, "h320o74s1", writtenBefore = false, recent = true)
+        assertEquals(0, first.rev)
+        assertEquals("baseline-sleep-g7-${dec2.start}", HcPlanner.sleepId(7, dec2.start, first.rev))
+        // Same night, same readings: stays as it is.
+        assertEquals(first, HcPlanner.nightMark(first, base, "h320o74s1", writtenBefore = true, recent = true))
+        // Not looked at this run (older night): stays, keeps what it knew.
+        assertEquals(first, HcPlanner.nightMark(first, base, null, writtenBefore = true, recent = false))
+        // Zepp moved the end by a minute: next revision, a new id.
+        val moved = HcPlanner.nightBase(dec2.copy(end = dec2.end + 60))
+        val second = HcPlanner.nightMark(first, moved, "h320o74s1", writtenBefore = true, recent = true)
+        assertEquals(1, second.rev)
+        assertEquals("baseline-sleep-g7-${dec2.start}-r1", HcPlanner.sleepId(7, dec2.start, second.rev))
+        // SpO₂ arrived late: again.
+        assertEquals(2, HcPlanner.nightMark(second, moved, "h320o80s1", writtenBefore = true, recent = true).rev)
+        // The mark survives the round trip through the saved state.
+        assertEquals(second, HcPlanner.NightMark.decode(second.encode()))
+        assertNull(HcPlanner.NightMark.decode("garbage"))
+    }
+
+    @Test fun `a night written before marks existed goes out once more only if it's recent`() {
+        val base = HcPlanner.nightBase(dec2)
+        assertEquals(1, HcPlanner.nightMark(null, base, "h320o74s0", writtenBefore = true, recent = true).rev)
+        assertEquals(0, HcPlanner.nightMark(null, base, null, writtenBefore = true, recent = false).rev)
+    }
+
+    @Test fun `a new night with none of its readings yet waits up to three hours`() {
+        val now = dec2.end + 3600
+        assertTrue(HcPlanner.holdNight(dec2, "h0o0s0", null, writtenBefore = false, now = now))
+        assertTrue(!HcPlanner.holdNight(dec2, "h0o0s0", null, writtenBefore = false, now = dec2.end + HcPlanner.NIGHT_HOLD_SEC))
+        assertTrue(!HcPlanner.holdNight(dec2, "h300o0s0", null, writtenBefore = false, now = now))
+        assertTrue(!HcPlanner.holdNight(dec2, "h0o0s0", null, writtenBefore = true, now = now))
+        val pts = listOf(HcPlanner.Point(dec2.start - 60, 99.0), HcPlanner.Point(dec2.start, 98.0), HcPlanner.Point(dec2.end, 97.0))
+        assertEquals("h1o1s1", HcPlanner.nightVitals(dec2, pts, pts, skin = true))
+    }
+
+    @Test fun `skin temperature goes on the wake-up day, stamped like breathing`() {
+        val night = HcPlanner.Night(t("2026-11-25T01:05"), t("2026-11-25T09:06"), emptyList(), null)
+        val s = Summary(days = listOf(Day("2026-11-25", skinTempDelta = -0.13), Day("2026-11-26", skinTempDelta = 0.2), Day("2026-11-24", skinTempDelta = 9.0)))
+        val main = mapOf(LocalDate.parse("2026-11-25") to night, LocalDate.parse("2026-11-24") to night)
+        val out = HcPlanner.skinTemps(s, LocalDate.parse("2026-11-01"), main, ist)
+        // No night for the 26th; 9 °C is not a deviation.
+        assertEquals(1, out.size)
+        assertEquals(-0.13, out[0].first.value, 0.0)
+        assertEquals(t("2026-11-25T05:45"), out[0].first.at)
+        assertEquals(night, out[0].second)
+    }
+
     @Test fun `zepp workout types map to Health Connect types`() {
         assertEquals(androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL, HealthConnectSync.exerciseType("treadmill"))
         assertEquals(androidx.health.connect.client.records.ExerciseSessionRecord.EXERCISE_TYPE_OTHER_WORKOUT, HealthConnectSync.exerciseType("unknown:15"))

@@ -255,6 +255,78 @@ object HcPlanner {
     fun outsideNights(points: List<Point>, nights: List<Night>): List<Point> =
         points.filter { p -> nights.none { p.t >= it.start && p.t < it.end } }
 
+    // ------------------------------------------------------------------ re-sending a night that changed
+    //
+    // Google Health works out a night's vitals (HRV, SpO₂, breathing rate) when it first takes in the night, and an
+    // edit of that night under the same id doesn't make it look again. 2 Dec 2026: the night was written at 9:51 with
+    // its end at 7:14; at 12:23 Zepp had it ending at 7:15, Baseline rewrote it in place, and that day's SpO₂ stayed
+    // "No data", while every night re-sent under a new id in v0.7.6 kept its SpO₂. So a recent night whose span,
+    // stages or readings change is deleted and sent again under a new id (the next revision, [sleepId]), after its
+    // readings are in. Zepp's sleep and the night's HRV/SpO₂ reach the bridge minutes apart (two Zepp streams), so a
+    // brand-new night with none of them yet waits a little ([holdNight]) rather than going out bare.
+
+    /** Recent nights are checked for late changes every run; older ones are left as they are. */
+    const val NIGHT_RECHECK_SEC = 48 * 3600L
+
+    /** How long a new night with no HRV, SpO₂ or skin temperature yet waits for them before it goes out anyway. */
+    const val NIGHT_HOLD_SEC = 3 * 3600L
+
+    /** What was sent for a night: its revision, what its readings looked like ([nightVitals]) and its span ([nightBase]). */
+    data class NightMark(val rev: Int, val vitals: String, val base: String) {
+        fun encode(): String = "$rev;$vitals;$base"
+
+        companion object {
+            fun decode(s: String?): NightMark? {
+                val parts = s?.split(';', limit = 3) ?: return null
+                if (parts.size != 3) return null
+                return NightMark(parts[0].toIntOrNull() ?: return null, parts[1], parts[2])
+            }
+        }
+    }
+
+    fun nightBase(n: Night): String = "${n.start}|${n.end}|${n.stages.hashCode()}"
+
+    /** The night's readings as a short fingerprint: HRV and SpO₂ counts inside it, and whether skin temperature is there. */
+    fun nightVitals(n: Night, hrv: List<Point>, spo2: List<Point>, skin: Boolean): String {
+        fun inside(ps: List<Point>) = ps.count { it.t >= n.start && it.t < n.end }
+        return "h${inside(hrv)}o${inside(spo2)}s${if (skin) 1 else 0}"
+    }
+
+    /**
+     * The night's mark for this run. A new night starts at revision 0. A night written before marks were kept
+     * (v0.7.6 and earlier, [writtenBefore]) keeps 0, except a [recent] one, which goes out once more (that's what
+     * puts back the SpO₂ of 2 Dec 2026). After that, a change of span or stages, or of the readings ([vitals], null
+     * when they weren't looked at this run), moves it to the next revision.
+     */
+    fun nightMark(prev: NightMark?, base: String, vitals: String?, writtenBefore: Boolean, recent: Boolean): NightMark = when {
+        prev == null -> NightMark(if (writtenBefore && recent) 1 else 0, vitals.orEmpty(), base)
+        prev.base != base || (vitals != null && prev.vitals.isNotEmpty() && vitals != prev.vitals) ->
+            NightMark(prev.rev + 1, vitals ?: prev.vitals, base)
+        else -> prev.copy(vitals = vitals ?: prev.vitals)
+    }
+
+    /** A night not yet sent, with none of its readings in yet ([vitals] all zero), waits up to [NIGHT_HOLD_SEC] past its end. */
+    fun holdNight(n: Night, vitals: String?, prev: NightMark?, writtenBefore: Boolean, now: Long): Boolean =
+        prev == null && !writtenBefore && vitals == "h0o0s0" && now < n.end + NIGHT_HOLD_SEC
+
+    /** Client id of a night's sleep record: revision 0 keeps the form every earlier version used. */
+    fun sleepId(gen: Int, start: Long, rev: Int): String = recordId("sleep", gen, if (rev <= 0) "$start" else "$start-r$rev")
+
+    // ------------------------------------------------------------------ skin temperature
+    //
+    // Zepp measures skin temperature overnight and reports one value per wake-up day: how far it was from the
+    // wearer's own baseline (°C). That's Health Connect's SkinTemperatureRecord, as a single delta. It's stamped like
+    // the breathing rate ([nightStamp]), so Google Health files it under the wake-up day, and spans to the night's end.
+
+    /** Zepp's nightly skin-temperature deviation per wake-up day, with the night it belongs to. */
+    fun skinTemps(summary: Summary, sinceDate: LocalDate, main: Map<LocalDate, Night>, zone: ZoneId): List<Pair<Vital, Night>> =
+        summary.days.mapNotNull { d ->
+            val date = runCatching { d.localDate }.getOrNull() ?: return@mapNotNull null
+            val delta = d.skinTempDelta?.takeIf { it in -5.0..5.0 } ?: return@mapNotNull null
+            val night = main[date] ?: return@mapNotNull null
+            if (date < sinceDate) null else Vital(date, nightStamp(night, zone), delta) to night
+        }
+
     /** The night's readings (inside it only) as (original time, moved point). Used for HRV and SpO₂ alike. */
     fun googleHrv(night: Night, hrv: List<Point>, zone: ZoneId): List<Pair<Long, Point>> {
         val shift = googleHrvShift(night, zone)
