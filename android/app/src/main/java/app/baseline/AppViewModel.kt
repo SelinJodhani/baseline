@@ -36,6 +36,8 @@ data class Model(
 )
 
 const val SYNC_AFTER_SEC = 10 * 60L
+/** The app lock comes back after this long away. */
+const val RELOCK_AFTER_MS = 60_000L
 
 /** Intent extra naming a page to open; values below. */
 const val EXTRA_PAGE = "baseline.page"
@@ -161,6 +163,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         journalStore.clear()
         repo.clear()
         TodayWidget.updateAll(getApplication())
+    }
+
+    /** App lock: true until the user unlocks; set again after a minute away. Only shown when the lock is on. */
+    private val _locked = kotlinx.coroutines.flow.MutableStateFlow(true)
+    val locked: StateFlow<Boolean> = _locked
+    private var backgroundAt = 0L
+    fun unlock() { _locked.value = false }
+    fun onBackground() { backgroundAt = System.currentTimeMillis() }
+    fun onForeground() {
+        if (backgroundAt > 0 && System.currentTimeMillis() - backgroundAt > RELOCK_AFTER_MS) _locked.value = true
     }
 
     private var previewsPublished = false

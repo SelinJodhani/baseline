@@ -1,6 +1,8 @@
 package app.baseline.ui.settings
 
 import android.content.Intent
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Fingerprint
 import app.baseline.data.AppSettings
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -334,6 +336,25 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onConnect: () -> Unit) 
         "privacy" -> SettingsPage("Privacy and data", onBack = { page = null }) {
             item {
                 SettingsGroup {
+                    ToggleRow(
+                        Icons.Rounded.Fingerprint, "App lock",
+                        "Fingerprint or your screen lock to open Baseline, again after a minute away. Widgets still show your words, so use calm mode if that matters",
+                        s.appLock,
+                    ) { c ->
+                        if (!c) vm.update { it.copy(appLock = false) }
+                        else if (!app.baseline.ui.lock.confirmLock(ctx) { vm.unlock(); vm.update { it.copy(appLock = true) } }) {
+                            Toast.makeText(ctx, "Set a screen lock on your phone first", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    ToggleRow(
+                        Icons.Rounded.VisibilityOff, "Hide in Recents",
+                        if (android.os.Build.VERSION.SDK_INT >= 33) "A blank preview in the recent apps screen" else "A blank preview in recent apps. This also blocks screenshots of Baseline",
+                        s.hideInRecents,
+                    ) { c -> vm.update { it.copy(hideInRecents = c) } }
+                }
+            }
+            item {
+                SettingsGroup {
                     NavRow(Icons.Rounded.Download, "Export your data", "Days, sleeps and workouts as spreadsheets, plus everything as JSON") {
                         exportLauncher.launch("baseline-export-${java.time.LocalDate.now()}.zip")
                     }
@@ -398,7 +419,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onConnect: () -> Unit) 
                     NavRow(Icons.Rounded.AutoAwesome, "AI", if (s.aiEnabled) "On · Google Gemini" else "Off") { page = "ai" }
                     NavRow(Icons.Rounded.Person, "About you", listOfNotNull(s.birthYear?.let { "Born $it" }, s.sex.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() }).joinToString(" · ").ifBlank { "Optional" }) { page = "you" }
                     NavRow(Icons.Rounded.Widgets, "Widgets", "Add Baseline to your home screen") { page = "widgets" }
-                    NavRow(Icons.Rounded.Lock, "Privacy and data", "Export, and what leaves your phone") { page = "privacy" }
+                    NavRow(Icons.Rounded.Lock, "Privacy and data", if (s.appLock) "App lock on · export" else "App lock, export, and what leaves your phone") { page = "privacy" }
                     NavRow(Icons.Rounded.SystemUpdate, "Updates", "Version ${BuildConfig.VERSION_NAME}") { page = "updates" }
                     NavRow(Icons.Rounded.Info, "About", "How it works and the source code") { page = "about" }
                 }

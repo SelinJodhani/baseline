@@ -80,6 +80,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.datastore)
     implementation(libs.androidx.work.runtime)
+    implementation(libs.androidx.biometric)
     implementation(libs.health.connect)
 
     implementation(platform(libs.compose.bom))

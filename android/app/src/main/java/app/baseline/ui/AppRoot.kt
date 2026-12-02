@@ -76,7 +76,13 @@ fun AppRoot(vm: AppViewModel) {
                 app.baseline.ai.LocalAiHidden provides app.baseline.ai.AiHidden(s.aiHidden) { title, hide ->
                     vm.update { it.copy(aiHidden = if (hide) it.aiHidden + title else it.aiHidden - title) }
                 },
-            ) { Main(vm) }
+            ) {
+                val locked by vm.locked.collectAsStateWithLifecycle()
+                Box(Modifier.fillMaxSize()) {
+                    Main(vm)
+                    if (s.appLock && locked) app.baseline.ui.lock.LockScreen(onUnlocked = { vm.unlock() })
+                }
+            }
         }
     }
 }
