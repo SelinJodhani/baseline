@@ -3,7 +3,6 @@ package app.baseline.insight
 import app.baseline.data.AppSettings
 import app.baseline.data.Day
 import app.baseline.data.DemoData
-import app.baseline.data.Feel
 import app.baseline.data.Journal
 import app.baseline.data.LifeMode
 import app.baseline.data.ModeSpan
@@ -88,23 +87,6 @@ class InsightEngineTest {
         // Every input reads as a sentence, with raw numbers kept separately.
         recover.contributors.forEach { c -> assertTrue(c.sentence, c.sentence.none { it.isDigit() }) }
         assertTrue(recover.contributors.first().raw.contains("ms"))
-    }
-
-    @Test fun feelingDrainedSoftensAPushDay() {
-        val j = Journal().withFeel(today, Feel.Drained)
-        val i = engine(summary(40, tweakToday = pushDay), j).compute()
-        assertEquals(Verb.Push, i.readiness.verb)
-        assertEquals(FeelMatch.FeelsWorse, i.feelMatch)
-        assertEquals("Keep it moderate", i.focus.title)
-        assertTrue(i.focus.body.contains("you feel drained"))
-
-        val agree = engine(summary(40, tweakToday = pushDay), Journal().withFeel(today, Feel.Great)).compute()
-        assertEquals(FeelMatch.Agrees, agree.feelMatch)
-        assertEquals(Focus.Kind.Train, agree.focus.kind)
-
-        // OK against Push is neither agreement nor disagreement; yesterday's answer doesn't count today.
-        assertNull(engine(summary(40, tweakToday = pushDay), Journal().withFeel(today, Feel.Ok)).compute().feelMatch)
-        assertNull(engine(summary(40, tweakToday = pushDay), Journal().withFeel(today.minusDays(1), Feel.Drained)).compute().feelMatch)
     }
 
     @Test fun modePausesTargetsAndChangesCopy() {

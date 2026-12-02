@@ -53,12 +53,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.baseline.Model
-import app.baseline.data.Feel
 import app.baseline.data.Journal
 import app.baseline.data.LifeMode
 import app.baseline.data.ModeSpan
 import app.baseline.insight.Confidence
-import app.baseline.insight.FeelMatch
 import app.baseline.insight.Level
 import app.baseline.insight.Rules
 import app.baseline.insight.Signal
@@ -67,12 +65,6 @@ import app.baseline.ui.theme.Brand
 import app.baseline.ui.theme.Numeric
 
 // ---- Shared bits -------------------------------------------------------------------------------------------
-
-fun feelIcon(f: Feel): ImageVector = when (f) {
-    Feel.Drained -> Icons.Rounded.SentimentDissatisfied
-    Feel.Ok -> Icons.Rounded.SentimentNeutral
-    Feel.Great -> Icons.Rounded.SentimentSatisfied
-}
 
 fun modeIcon(m: LifeMode): ImageVector = when (m) {
     LifeMode.Rest -> Icons.Rounded.SelfImprovement
@@ -114,65 +106,6 @@ fun signalChip(s: Signal): String? = when (s.confidence) {
     Confidence.High -> null
     Confidence.Low -> if (s.today == null) null else Confidence.Low.label // "No reading" already says it
     Confidence.Calibrating -> Confidence.Calibrating.label
-}
-
-// ---- "How do you feel?" ------------------------------------------------------------------------------------
-
-@Composable
-fun CheckIn(m: Model, onFeel: (Feel?) -> Unit, onTakeItEasy: () -> Unit) {
-    val feel = m.insights.feel
-    var editing by rememberSaveable(m.insights.today.toString()) { mutableStateOf(false) }
-    val cs = MaterialTheme.colorScheme
-    if (feel == null || editing) {
-        Column {
-            Text("How do you feel?", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Feel.entries.forEach { f ->
-                    val selected = f == feel
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (selected) cs.secondaryContainer else Color.Transparent,
-                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
-                            .border(1.dp, if (selected) cs.secondaryContainer else cs.outlineVariant, RoundedCornerShape(16.dp))
-                            .clickable { onFeel(f); editing = false },
-                    ) {
-                        Column(Modifier.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(feelIcon(f), null, tint = if (selected) cs.onSecondaryContainer else cs.onSurfaceVariant, modifier = Modifier.size(22.dp))
-                            Spacer(Modifier.height(4.dp))
-                            Text(f.label, style = MaterialTheme.typography.labelLarge, color = if (selected) cs.onSecondaryContainer else cs.onSurface)
-                        }
-                    }
-                }
-            }
-        }
-    } else {
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(feelIcon(feel), null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    when (feel) { Feel.Drained -> "You feel drained"; Feel.Ok -> "You feel OK"; Feel.Great -> "You feel great" },
-                    style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = { editing = true }) { Text("Change") }
-            }
-            if (feel == Feel.Drained && m.insights.mode == null) {
-                TextButton(onClick = onTakeItEasy, modifier = Modifier.padding(start = 20.dp)) { Text("Taking it easy? Pause targets") }
-            }
-        }
-    }
-}
-
-/** A subtle confirmation under the verb when the check-in agrees with the numbers. */
-@Composable
-fun FeelAgreement(m: Model) {
-    if (m.insights.feelMatch != FeelMatch.Agrees) return
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-        Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
-        Spacer(Modifier.width(4.dp))
-        Text("Matches how you feel", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
 }
 
 // ---- Rest / Sick / Travel ----------------------------------------------------------------------------------
@@ -294,22 +227,6 @@ fun WhySheet(m: Model, onHistory: () -> Unit, onDismiss: () -> Unit) {
                             Text(c.raw, style = MaterialTheme.typography.labelMedium.merge(Numeric), color = cs.onSurface)
                         }
                     }
-                }
-            }
-            m.insights.feel?.let { f ->
-                Spacer(Modifier.height(16.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(feelIcon(f), null, tint = cs.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        when (m.insights.feelMatch) {
-                            FeelMatch.Agrees -> "You said you feel ${f.label.lowercase()}, which matches the numbers."
-                            FeelMatch.FeelsWorse -> "You said you feel drained, so today's suggestion is gentler than the numbers alone."
-                            FeelMatch.FeelsBetter -> "You said you feel great, so today's suggestion leans on how you feel."
-                            null -> "You said you feel ${if (f == Feel.Ok) "OK" else f.label.lowercase()}."
-                        },
-                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-                    )
                 }
             }
             Spacer(Modifier.height(16.dp))

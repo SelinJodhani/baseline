@@ -60,7 +60,6 @@ data class Journal(
     val mode: ModeSpan? = null,
 ) {
     fun entry(d: LocalDate): JournalEntry? = entries[d.toString()]
-    fun feelOn(d: LocalDate): Feel? = entry(d)?.feel
 
     /** The mode in force on [today], or null when none is set or it has run its course. */
     fun activeMode(today: LocalDate): ModeSpan? =
@@ -82,7 +81,6 @@ data class Journal(
         return out
     }
 
-    fun withFeel(d: LocalDate, feel: Feel?): Journal = edit(d) { it.copy(feel = feel) }
 
     /**
      * Turn a mode on (from [today]) or off (null). The previous span is first written into the per-day entries

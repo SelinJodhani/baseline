@@ -2,7 +2,6 @@ package app.baseline.insight
 
 import app.baseline.data.AppSettings
 import app.baseline.data.Day
-import app.baseline.data.Feel
 import app.baseline.data.Journal
 import app.baseline.data.LifeMode
 import app.baseline.data.ModeSpan
@@ -66,9 +65,6 @@ enum class Verb(val label: String) {
 
 /** How much to trust a verdict: [Calibrating] = no baseline yet; [Low] = thin or missing data. */
 enum class Confidence(val label: String) { High("Confident"), Low("Low confidence"), Calibrating("Calibrating") }
-
-/** How the morning check-in compares with the numbers. Null (on [Insights.feelMatch]) = neutral or unknown. */
-enum class FeelMatch { Agrees, FeelsWorse, FeelsBetter }
 
 data class Baseline(val mean: Double, val sd: Double, val n: Int, val minHalfWidth: Double = 0.0) {
     private val half get() = maxOf(Rules.NORMAL_BAND_SD * sd, minHalfWidth)
@@ -166,9 +162,6 @@ data class Insights(
     val weightTrend: List<Pair<Long, Double>>,
     val weightWeeklyChange: Double?,
     val daysOfData: Int,
-    /** Today's check-in answer, if given. */
-    val feel: Feel? = null,
-    val feelMatch: FeelMatch? = null,
     /** Rest / Sick / Travel mode in force today; while set, targets are paused. */
     val mode: ModeSpan? = null,
     /** The richer view behind [illnessFlag]: which overnight signals are off and for how many nights. */
@@ -238,8 +231,6 @@ class InsightEngine(
         val illness = signalsOff.active && !signalsOff.afterHardTraining
         val readiness = readiness(hrv, rhr, sleep)
         val activity = activityInsight()
-        val feel = journal.feelOn(today)
-        val match = feelMatch(readiness.verb, feel)
         val mode = journal.activeMode(today)
         val todayDay = byDate[today] ?: byDate[today.minusDays(1)]
         val odi = latest { it.spo2Odi }
@@ -248,7 +239,7 @@ class InsightEngine(
         return Insights(
             today = today, zone = zone, hrv = hrv, rhr = rhr, resp = resp,
             readiness = readiness, sleep = sleep, activity = activity,
-            focus = focus(readiness, sleep, activity, illness, rhr, resp, mode, match),
+            focus = focus(readiness, sleep, activity, illness, rhr, resp, mode),
             illnessFlag = illness,
             stressToday = todayDay?.stress,
             stress7 = Stats.mean(series(7) { it.stress }.filterNotNull()),
@@ -261,7 +252,7 @@ class InsightEngine(
             },
             weightTrend = wTrend, weightWeeklyChange = wRate,
             daysOfData = s.days.count { it.restingHr != null || it.sleepHrv != null || it.steps != null },
-            feel = feel, feelMatch = match, mode = mode,
+            mode = mode,
             signalsOff = signalsOff,
             advanced = advanced.insights,
             movementRange = movementRange(readiness.level, illness, activity.load?.ratio, activity.activeWeek, activity.activeGoal),
@@ -421,19 +412,6 @@ class InsightEngine(
         Level.Unknown -> "No sleep recorded last night."
     }
 
-    /** Agreement between the check-in and the verb. Neutral pairs (OK vs Push or Recover) return null. */
-    private fun feelMatch(verb: Verb?, feel: Feel?): FeelMatch? {
-        if (verb == null || feel == null) return null
-        val v = when (verb) { Verb.Recover -> 0.0; Verb.Easy -> 1.0; Verb.Ready -> 2.0; Verb.Push -> 3.0 }
-        val f = when (feel) { Feel.Drained -> 0.0; Feel.Ok -> 1.5; Feel.Great -> 3.0 }
-        return when {
-            abs(v - f) <= 1.0 -> FeelMatch.Agrees
-            v - f >= 2.0 -> FeelMatch.FeelsWorse
-            f - v >= 2.0 -> FeelMatch.FeelsBetter
-            else -> null
-        }
-    }
-
     private fun Signal.describe(unit: String, higherIsBetter: Boolean): String {
         val t = today ?: return "No reading last night"
         val b = baseline ?: return "${t.roundToInt()} $unit · building baseline"
@@ -586,7 +564,7 @@ class InsightEngine(
 
     private fun focus(
         r: Readiness, sleep: SleepInsight, a: ActivityInsight, ill: Boolean, rhr: Signal, resp: Signal,
-        mode: ModeSpan? = null, match: FeelMatch? = null,
+        mode: ModeSpan? = null,
     ): Focus {
         val hour = Instant.ofEpochSecond(nowSec).atZone(zone).hour
         val numbers = settings.showNumbers()
@@ -609,22 +587,6 @@ class InsightEngine(
                 "Readiness unlocks after ${Rules.MIN_BASELINE} nights with HRV (${r.calibratingNights} so far). " +
                     "Wear your watch to sleep — until then you'll see Zepp's own score.",
                 Focus.Kind.Calibrate, Level.Unknown,
-            )
-        }
-        // The check-in disagrees with the numbers: say so plainly and meet in the middle.
-        if (match == FeelMatch.FeelsWorse) {
-            return Focus(
-                "Keep it moderate",
-                "Numbers say ready, but you feel drained — keep it moderate today. Easy movement, and an early night if you can.",
-                Focus.Kind.Rest, Level.Fair,
-            )
-        }
-        if (match == FeelMatch.FeelsBetter) {
-            val says = if (r.verb == Verb.Recover) "recover" else "take it easy"
-            return Focus(
-                "Go by feel, gently",
-                "Numbers say $says, but you feel great — a normal day is fine. Save the hardest efforts for another day.",
-                Focus.Kind.Steady, Level.Good,
             )
         }
         if (r.level == Level.Low) {

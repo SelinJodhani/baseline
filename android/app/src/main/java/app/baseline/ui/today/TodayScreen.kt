@@ -64,7 +64,6 @@ import app.baseline.AppViewModel
 import app.baseline.Model
 import app.baseline.ai.Brief
 import app.baseline.ai.BriefService
-import app.baseline.data.Feel
 import app.baseline.data.Source
 import app.baseline.data.holdSleepDetail
 import app.baseline.data.showNumbers
@@ -125,7 +124,7 @@ fun TodayScreen(
         item { Header(m, onSettings, onTakeItEasy = { showModes = true }, back = 0, oldest = oldest, onDay = { back = it }) }
         item { app.baseline.update.UpdateBanner() }
         if (mode != null) item { ModeBanner(mode, m, onOff = { vm.setMode(null) }) }
-        item { Hero(m, onWhy = { showWhy = true }, onFeel = { vm.setFeel(it) }, onTakeItEasy = { showModes = true }) }
+        item { Hero(m, onWhy = { showWhy = true }) }
         if (fresh.showCard) item {
             FreshnessCard(m, fresh, onSync, onOpenZepp, onDismiss = {
                 m.data.summary?.freshness?.lastReadingAt?.let { t -> vm.update { it.copy(syncCardDismissedFor = t) } }
@@ -153,7 +152,7 @@ private fun PastDay(m: Model, back: Int, oldest: Int, onDay: (Int) -> Unit, onSe
     var showWhy by rememberSaveable { mutableStateOf(false) }
     RefreshablePage(false, {}) {
         item { Header(m, onSettings, onTakeItEasy = {}, back = back, oldest = oldest, onDay = onDay) }
-        item { Hero(m, onWhy = { showWhy = true }, onFeel = {}, onTakeItEasy = {}, past = true) }
+        item { Hero(m, onWhy = { showWhy = true }, past = true) }
         item {
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Space.gap)) {
                 SleepTile(m, Modifier.weight(1f).fillMaxHeight(), past = true) { onTab(1) }
@@ -213,7 +212,7 @@ private fun focusIcon(k: Focus.Kind) = when (k) {
 }
 
 @Composable
-private fun Hero(m: Model, onWhy: () -> Unit, onFeel: (Feel?) -> Unit, onTakeItEasy: () -> Unit, past: Boolean = false) {
+private fun Hero(m: Model, onWhy: () -> Unit, past: Boolean = false) {
     val r = m.insights.readiness
     val f = m.insights.focus
     val h = Brand.health
@@ -253,7 +252,6 @@ private fun Hero(m: Model, onWhy: () -> Unit, onFeel: (Feel?) -> Unit, onTakeItE
                             )
                         }
                         chip?.let { QuietChip(it, Modifier.padding(top = 4.dp)) }
-                        FeelAgreement(m)
                         Spacer(Modifier.height(10.dp))
                         r.contributors.forEach { c ->
                             val held = holdSleep && c.name == "Sleep"
@@ -264,10 +262,6 @@ private fun Hero(m: Model, onWhy: () -> Unit, onFeel: (Feel?) -> Unit, onTakeItE
                             }
                         }
                     }
-                }
-                if (!past) {
-                    Spacer(Modifier.height(18.dp))
-                    CheckIn(m, onFeel, onTakeItEasy)
                 }
                 Spacer(Modifier.height(18.dp))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))

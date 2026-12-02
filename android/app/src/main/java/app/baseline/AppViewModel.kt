@@ -5,7 +5,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.baseline.data.AppSettings
 import app.baseline.data.DataState
-import app.baseline.data.Feel
 import app.baseline.data.Journal
 import app.baseline.data.LifeMode
 import app.baseline.data.Repository
@@ -46,15 +45,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         d.summary?.let { sum -> InsightEngine(sum, s, journal = j).let { e -> Model(e, e.compute(), d, s, j) } }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    /** The local date check-ins are filed under: the data's own "today" (its timezone), else the phone's. */
+    /** The local date journal entries are filed under: the data's own "today" (its timezone), else the phone's. */
     private fun journalDay(): LocalDate = model.value?.insights?.today ?: LocalDate.now()
-
-    /** Answer (or clear, with null) today's "How do you feel?". */
-    fun setFeel(feel: Feel?) = viewModelScope.launch {
-        val d = journalDay()
-        journalStore.update { it.withFeel(d, feel) }
-        TodayWidget.updateAll(getApplication())
-    }
 
     /** Turn Rest / Sick / Travel mode on from today, or off with null. */
     fun setMode(mode: LifeMode?) = viewModelScope.launch {
