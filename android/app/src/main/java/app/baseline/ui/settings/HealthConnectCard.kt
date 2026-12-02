@@ -109,6 +109,7 @@ fun HealthConnectCard(vm: AppViewModel, s: AppSettings, bridgeHasSamples: Boolea
         val blocked = when {
             !available -> "Health Connect isn't available on this phone."
             s.demo -> "Connect your bridge first. Demo data is never written."
+            s.hcOnly -> "Baseline is reading from Health Connect, so it doesn't write to it."
             !bridgeHasSamples -> "Your bridge is too old for this. Update it to 0.6 or later."
             else -> null
         }

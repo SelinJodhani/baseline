@@ -137,14 +137,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun connect(url: String, token: String) = viewModelScope.launch {
         // Check-ins made while exploring demo data aren't yours; don't carry them over.
         if (store.settings.first().demo) journalStore.clear()
-        store.update { it.copy(serverUrl = url.trim().trimEnd('/'), token = token.trim(), demo = false, onboarded = true) }
+        store.update { it.copy(serverUrl = url.trim().trimEnd('/'), token = token.trim(), demo = false, hcOnly = false, onboarded = true) }
+        repo.clear()
+        repo.refresh()
+        TodayWidget.updateAll(getApplication())
+    }
+
+    /** No server: read everything from Health Connect on this phone. Permissions are granted before this is called. */
+    fun startHealthConnect() = viewModelScope.launch {
+        if (store.settings.first().demo) journalStore.clear()
+        store.update { it.copy(hcOnly = true, demo = false, serverUrl = "", token = "", healthConnect = false, onboarded = true) }
         repo.clear()
         repo.refresh()
         TodayWidget.updateAll(getApplication())
     }
 
     fun startDemo() = viewModelScope.launch {
-        store.update { it.copy(demo = true, onboarded = true) }
+        store.update { it.copy(demo = true, hcOnly = false, onboarded = true) }
         repo.enterDemo()
         TodayWidget.updateAll(getApplication())
     }

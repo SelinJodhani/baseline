@@ -48,6 +48,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.activity.compose.rememberLauncherForActivityResult
 import app.baseline.AppViewModel
 import app.baseline.data.Repository
 import app.baseline.ui.common.AppMark
@@ -64,6 +65,14 @@ fun ConnectScreen(vm: AppViewModel, initialUrl: String, initialToken: String = "
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
+    // No server? Read what Zepp (or any app) already puts in Health Connect on this phone.
+    val hcAvailable = remember { app.baseline.health.HealthConnectSync.available(ctx) }
+    val askHc = rememberLauncherForActivityResult(androidx.health.connect.client.PermissionController.createRequestPermissionResultContract()) {
+        scope.launch {
+            if (app.baseline.health.HcSource(ctx).canRead()) { vm.startHealthConnect(); onDone() }
+            else error = "Baseline needs at least heart rate, sleep or steps from Health Connect."
+        }
+    }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(
@@ -131,6 +140,12 @@ fun ConnectScreen(vm: AppViewModel, initialUrl: String, initialToken: String = "
                 if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text("Connect")
             }
             Spacer(Modifier.height(10.dp))
+            if (hcAvailable) {
+                OutlinedButton(onClick = { error = null; askHc.launch(app.baseline.health.HcSource.PERMISSIONS) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                    Text("Use Health Connect instead")
+                }
+                Spacer(Modifier.height(10.dp))
+            }
             OutlinedButton(onClick = { vm.startDemo(); onDone() }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Explore with demo data") }
             Spacer(Modifier.height(8.dp))
             TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, SETUP_GUIDE_URL.toUri())) }, modifier = Modifier.align(Alignment.CenterHorizontally)) {

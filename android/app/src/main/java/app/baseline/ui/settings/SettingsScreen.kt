@@ -149,6 +149,12 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onConnect: () -> Unit) 
                     Spacer(Modifier.height(8.dp))
                     if (s.demo) {
                         Text("Demo mode — a fictional person's data.", style = MaterialTheme.typography.bodyMedium)
+                    } else if (s.hcOnly) {
+                        Text("Reading from Health Connect on this phone", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            data.error?.let { "Last attempt failed: $it" } ?: "Last read ${Fmt.ago(data.fetchedAt)}. No server needed; stress, Zepp's scores and training load need a bridge.",
+                            style = MaterialTheme.typography.bodySmall, color = if (data.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     } else {
                         Text(s.serverUrl.ifBlank { "Not connected" }, style = MaterialTheme.typography.bodyLarge)
                         Text(
@@ -159,7 +165,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onConnect: () -> Unit) 
                     Spacer(Modifier.height(14.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         FilledTonalButton(onClick = onConnect) { Text(if (s.demo || s.serverUrl.isBlank()) "Connect a bridge" else "Change") }
-                        OutlinedButton(onClick = { confirmSignOut = true }) { Text(if (s.demo) "Leave demo" else "Disconnect") }
+                        OutlinedButton(onClick = { confirmSignOut = true }) { Text(when { s.demo -> "Leave demo"; s.hcOnly -> "Stop"; else -> "Disconnect" }) }
                     }
                 }
             }
@@ -391,6 +397,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onConnect: () -> Unit) 
                 SettingsGroup {
                     NavRow(Icons.Rounded.Dns, "Bridge", when {
                         s.demo -> "Demo data"
+                        s.hcOnly -> if (data.error != null) "Can't read Health Connect" else "Health Connect on this phone"
                         data.error != null -> "Can't reach it right now"
                         else -> "Connected · bridge ${data.summary?.bridgeVersion ?: "?"}"
                     }) { page = "bridge" }

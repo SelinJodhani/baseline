@@ -51,6 +51,7 @@ class Repository(private val context: Context, private val store: SecureStore) {
             _state.value = DataState(summary = DemoData.generate(), source = Source.Demo, fetchedAt = nowSec())
             return
         }
+        // Health Connect mode keeps its last read in the same offline copy, so the app opens instantly.
         val cached = withContext(Dispatchers.IO) { readCache() }
         if (cached != null) _state.value = DataState(summary = cached.first, source = Source.Cached, fetchedAt = cached.second)
     }
@@ -62,6 +63,7 @@ class Repository(private val context: Context, private val store: SecureStore) {
             _state.value = DataState(summary = DemoData.generate(), source = Source.Demo, fetchedAt = nowSec())
             return null
         }
+        if (settings.hcOnly) return refreshFromHealthConnect()
         if (settings.serverUrl.isBlank()) return "No server configured"
         _state.update { it.copy(refreshing = true, error = null) }
         val result = runCatching { withContext(Dispatchers.IO) { fetch(settings.serverUrl, settings.token, useEtag = _state.value.summary != null) } }
@@ -86,7 +88,7 @@ class Repository(private val context: Context, private val store: SecureStore) {
      */
     suspend fun syncFromCloud(): String? {
         val settings = store.settings.first()
-        if (settings.demo || settings.serverUrl.isBlank()) return refresh()
+        if (settings.demo || settings.hcOnly || settings.serverUrl.isBlank()) return refresh()
         if (_state.value.syncing) return null
         val before = _state.value.summary?.freshness?.lastReadingAt
         _state.update { it.copy(syncing = true, syncNote = null, error = null) }
@@ -160,6 +162,29 @@ class Repository(private val context: Context, private val store: SecureStore) {
         } finally {
             conn.disconnect()
         }
+    }
+
+    private val hc by lazy { app.baseline.health.HcSource(context) }
+
+    /** Health Connect mode: read every other app's records into a summary (the caller holds the mutex). */
+    private suspend fun refreshFromHealthConnect(): String? {
+        _state.update { it.copy(refreshing = true, error = null) }
+        val result = runCatching {
+            if (!hc.canRead()) throw BridgeException("Baseline can't read Health Connect. Allow access in Settings → Bridge.")
+            hc.read()
+        }
+        val s = result.getOrNull()
+        val error = result.exceptionOrNull()?.let { it.message ?: "Couldn't read Health Connect" }
+        if (s != null) withContext(Dispatchers.IO) {
+            cacheFile.parentFile?.mkdirs()
+            cacheFile.writeText(Summary.json.encodeToString(Summary.serializer(), s))
+            metaFile.writeText("\n${nowSec()}")
+        }
+        _state.update { st ->
+            if (s != null) st.copy(summary = s, source = Source.Live, fetchedAt = nowSec(), refreshing = false, error = null)
+            else st.copy(refreshing = false, error = error)
+        }
+        return error
     }
 
     fun clear() {
