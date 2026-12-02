@@ -1,6 +1,16 @@
 package app.baseline.ui.settings
 
 import android.content.Intent
+import app.baseline.data.AppSettings
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.DoNotDisturbOn
+import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.FilterAlt
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.WbSunny
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -111,6 +121,14 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onConnect: () -> Unit) 
     }
     fun open(url: String) = ctx.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
     val scope = rememberCoroutineScope()
+    var canPost by remember { mutableStateOf(app.baseline.notify.Notifier.canPost(ctx)) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { canPost = app.baseline.notify.Notifier.canPost(ctx); onPauseOrDispose {} }
+    val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { canPost = app.baseline.notify.Notifier.canPost(ctx) }
+    /** Turning a notification on asks for the permission the first time. */
+    fun setNotify(f: (AppSettings) -> AppSettings) {
+        vm.update(f)
+        if (!app.baseline.notify.Notifier.canPost(ctx) && android.os.Build.VERSION.SDK_INT >= 33) askNotify.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+    }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         val m = vm.model.value
         if (uri == null || m?.data?.summary == null) return@rememberLauncherForActivityResult
@@ -260,6 +278,59 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onConnect: () -> Unit) 
         "updates" -> SettingsPage("Updates", onBack = { page = null }) {
             item { SectionCard { app.baseline.update.UpdateSettings() } }
         }
+        "notifications" -> SettingsPage("Notifications", onBack = { page = null }) {
+            if (!canPost && anyNotify(s)) item {
+                SettingsGroup {
+                    RowShell(Icons.Rounded.NotificationsOff, "Notifications are blocked", "Allow them for Baseline in Android settings", onClick = {
+                        ctx.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName))
+                    }, iconTint = MaterialTheme.colorScheme.error, trailing = {})
+                }
+            }
+            item {
+                SettingsGroup {
+                    ToggleRow(Icons.Rounded.WbSunny, "Morning brief", "How today looks, once your watch has synced", s.notifyMorning) { c -> setNotify { it.copy(notifyMorning = c) } }
+                    ToggleRow(Icons.Rounded.FilterAlt, "Only on unusual days", "Recover or Push days, sleep debt, signals off", s.notifyMorningUnusualOnly, enabled = s.notifyMorning) { c -> vm.update { it.copy(notifyMorningUnusualOnly = c) } }
+                    ToggleRow(Icons.Rounded.MonitorHeart, "Signals off", "When several overnight signals stay off for two nights. At most once a week", s.notifySignals) { c -> setNotify { it.copy(notifySignals = c) } }
+                    ToggleRow(Icons.Rounded.Bedtime, "Wind-down", "45 minutes before your suggested bedtime, up to 3 nights a week", s.notifyWindDown) { c -> setNotify { it.copy(notifyWindDown = c) } }
+                    ToggleRow(Icons.Rounded.EditNote, "Evening tags", "A nudge to tag the day, if you haven't", s.notifyEvening) { c -> setNotify { it.copy(notifyEvening = c) } }
+                    ChoiceRow(Icons.Rounded.Schedule, "Evening tags at", listOf(20 * 60, 20 * 60 + 30, 21 * 60, 21 * 60 + 30, 22 * 60).map { it to clockText(it) }, s.eveningMinute) { v -> vm.update { it.copy(eveningMinute = v) } }
+                    ToggleRow(Icons.Rounded.CalendarMonth, "Weekly recap", "Sunday at 7 pm", s.notifyRecap) { c -> setNotify { it.copy(notifyRecap = c) } }
+                }
+            }
+            item { GroupLabel("Quiet hours") }
+            item {
+                SettingsGroup {
+                    ChoiceRow(
+                        Icons.Rounded.DoNotDisturbOn, "Nothing between",
+                        listOf((22 * 60 + 30) to (7 * 60), (22 * 60) to (7 * 60), (23 * 60) to (7 * 60), (22 * 60) to (8 * 60)).map { it to "${clockText(it.first)}–${clockText(it.second)}" },
+                        s.quietStartMin to s.quietEndMin,
+                    ) { (a, b) -> vm.update { it.copy(quietStartMin = a, quietEndMin = b) } }
+                }
+            }
+            item {
+                Text(
+                    "At most 2 a day and 10 a week. Never about streaks or missed goals. A kind you keep ignoring comes half as often. The wind-down may arrive during quiet hours, since it's about bedtime.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                )
+            }
+            if (BuildConfig.DEBUG) item {
+                SettingsGroup {
+                    NavRow(Icons.Rounded.BugReport, "Send each one now (debug)", "Skips the rules") {
+                        app.baseline.notify.Notifier.ensureChannels(ctx)
+                        val m = vm.model.value ?: return@NavRow
+                        val i = m.insights
+                        listOfNotNull(
+                            app.baseline.notify.NotifyPlanner.morning(i, s.copy(notifyMorningUnusualOnly = false), true),
+                            app.baseline.notify.NotifyPlanner.windDown(i, s),
+                            app.baseline.notify.Note(app.baseline.notify.NotifyType.Evening, "Anything worth tagging today?", "A late meal, a drink, a hard workout: tag it, and Baseline learns what moves your sleep."),
+                            app.baseline.notify.NotifyPlanner.recap(),
+                            app.baseline.notify.Note(app.baseline.notify.NotifyType.Signals, "Your signals are off", "Resting HR and breathing are up together for 2 nights."),
+                        ).forEach { app.baseline.notify.Notifier.post(ctx, it) }
+                    }
+                }
+            }
+        }
         "privacy" -> SettingsPage("Privacy and data", onBack = { page = null }) {
             item {
                 SettingsGroup {
@@ -309,6 +380,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onConnect: () -> Unit) 
             item {
                 SettingsGroup {
                     NavRow(Icons.Rounded.Flag, "Goals", "${Fmt.duration(s.sleepNeedMin).removeSuffix(" 00m")} sleep · ${"%,d".format(s.stepGoal)} steps · ${s.weeklyActiveGoal} min a week") { page = "goals" }
+                    NavRow(Icons.Rounded.Notifications, "Notifications", notifySummary(s)) { page = "notifications" }
                     ToggleRow(Icons.Rounded.SelfImprovement, "Calm mode", "Words instead of numbers on Today", s.calmMode) { c -> vm.update { it.copy(calmMode = c) } }
                     ToggleRow(Icons.Rounded.Bedtime, "Hold sleep until noon", "Sleep details wait for the afternoon", s.holdSleepScoreUntilAfternoon) { c -> vm.update { it.copy(holdSleepScoreUntilAfternoon = c) } }
                 }
@@ -470,3 +542,15 @@ internal fun SettingRow(title: String, body: String? = null, trailing: @Composab
         trailing()
     }
 }
+
+private fun anyNotify(s: AppSettings) = s.notifyMorning || s.notifySignals || s.notifyWindDown || s.notifyEvening || s.notifyRecap
+
+private fun notifySummary(s: AppSettings): String {
+    val on = listOfNotNull(
+        "Morning".takeIf { s.notifyMorning }, "Signals".takeIf { s.notifySignals }, "Wind-down".takeIf { s.notifyWindDown },
+        "Evening".takeIf { s.notifyEvening }, "Recap".takeIf { s.notifyRecap },
+    )
+    return if (on.isEmpty()) "Off" else on.joinToString(" · ")
+}
+
+private fun clockText(min: Int) = "%02d:%02d".format(min / 60, min % 60)

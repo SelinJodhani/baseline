@@ -9,6 +9,7 @@ import app.baseline.data.Journal
 import app.baseline.data.LifeMode
 import app.baseline.data.Repository
 import app.baseline.insight.Focus
+import app.baseline.notify.Notifier
 import app.baseline.insight.InsightEngine
 import app.baseline.insight.Insights
 import app.baseline.widget.TodayWidget
@@ -172,6 +173,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun update(transform: (AppSettings) -> AppSettings) = viewModelScope.launch {
         store.update(transform)
         TodayWidget.updateAll(getApplication()) // calm mode / targets change what widgets show
+        Notifier.reschedule(getApplication()) // notification times follow the settings
     }
 
     suspend fun test(url: String, token: String): String? = Repository.testConnection(url.trim(), token.trim())

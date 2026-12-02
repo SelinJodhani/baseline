@@ -9,6 +9,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.baseline.BaselineApp
+import app.baseline.notify.Notifier
 import app.baseline.widget.TodayWidget
 import kotlinx.coroutines.flow.first
 import java.util.concurrent.TimeUnit
@@ -22,6 +23,7 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         app.repository.refresh()
         TodayWidget.updateAll(applicationContext)
         app.healthSync.run() // no-op unless Health Connect copying is on
+        Notifier.afterRefresh(applicationContext) // no-op unless a notification is turned on
         return Result.success()
     }
 

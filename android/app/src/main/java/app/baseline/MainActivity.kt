@@ -33,6 +33,10 @@ class MainActivity : ComponentActivity() {
         val tab = intent?.getIntExtra(EXTRA_TAB, -1) ?: -1
         if (tab >= 0) vm.openTab(tab)
         intent?.getStringExtra(EXTRA_PAGE)?.let { vm.openPage(it); intent.removeExtra(EXTRA_PAGE) }
+        app.baseline.notify.NotifyType.of(intent?.getStringExtra(app.baseline.notify.EXTRA_NOTIFY))?.let { t ->
+            intent?.removeExtra(app.baseline.notify.EXTRA_NOTIFY)
+            lifecycleScope.launch { app.baseline.notify.Notifier.opened(applicationContext, t) }
+        }
         val data = intent?.data
         if (data?.scheme == "baseline" && data.host == "connect") {
             val url = data.getQueryParameter("url").orEmpty()
