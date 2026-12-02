@@ -323,6 +323,15 @@ object HcPlanner {
     // Zepp measures skin temperature overnight and reports one value per wake-up day: how far it was from the
     // wearer's own baseline (°C). That's Health Connect's SkinTemperatureRecord, as a single delta. It's stamped like
     // the breathing rate ([nightStamp]), so Google Health files it under the wake-up day, and spans to the night's end.
+    //
+    // Google Health reads such a record as an absolute temperature (baseline + delta) and works out its own
+    // variation against a baseline it builds from the nights it has (tested 2 Dec 2026 with throwaway records:
+    // deltas alone, 0 °C to it, never showed; with a 33 °C baseline the variations came out as Zepp's values minus
+    // their average, e.g. +0.2 / -0.3 °C; the first two nights it ever saw showed the raw +33 °C). Whole-night records
+    // were filed under the day the night started, so the single stamped reading stays.
+
+    /** Stand-in for the wearer's absolute skin temperature: Zepp shares only the deviation from it. */
+    const val SKIN_BASELINE_C = 33.0
 
     /** Zepp's nightly skin-temperature deviation per wake-up day, with the night it belongs to. */
     fun skinTemps(summary: Summary, sinceDate: LocalDate, main: Map<LocalDate, Night>, zone: ZoneId): List<Pair<Vital, Night>> =

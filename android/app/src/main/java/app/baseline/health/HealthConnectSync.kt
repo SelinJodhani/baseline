@@ -29,6 +29,7 @@ import androidx.health.connect.client.units.Energy
 import androidx.health.connect.client.units.Length
 import androidx.health.connect.client.units.Mass
 import androidx.health.connect.client.units.Percentage
+import androidx.health.connect.client.units.Temperature
 import androidx.health.connect.client.units.TemperatureDelta
 import app.baseline.data.Repository
 import app.baseline.data.Samples
@@ -115,6 +116,12 @@ class HealthConnectSync(private val context: Context, private val repo: Reposito
          * records once they're edited (2 Dec 2026: SpO₂ "No data" even after 0.8.0 re-sent the night).
          */
         val nightsRepaired: Boolean = false,
+        /**
+         * v0.8.2: skin temperature carries an absolute baseline (HcPlanner.SKIN_BASELINE_C). Google Health reads a
+         * SkinTemperatureRecord as baseline + delta and works out its own variation from that; v0.8.0–0.8.1 wrote
+         * deltas alone, which it never showed. Those are deleted once and written again under new ids.
+         */
+        val skinWithBaseline: Boolean = false,
     )
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -356,6 +363,14 @@ class HealthConnectSync(private val context: Context, private val repo: Reposito
                 save(st)
             }
         }
+        // A night's readings, once in, are remembered straight away (not only at the end of the run): a long copy
+        // that Health Connect cuts short with its rate limit then carries on from there next time instead of starting
+        // over. Only these markers are saved early; nights and daily records are saved after they're written.
+        fun keep(key: String, value: String) {
+            written[key] = value
+            val saved = load()
+            save(saved.copy(written = saved.written + (key to value)))
+        }
         if (googleHrv) for (plan in plans) {
             // Each night's HRV and SpO₂, placed so Google Health files the night under the wake-up day: the readings
             // from before midnight UTC line up just after it, the rest keep their times (HcPlanner.googleNight). Nothing
@@ -384,7 +399,7 @@ class HealthConnectSync(private val context: Context, private val repo: Reposito
                 }
                 put(records)
                 count("HRV", records.size)
-                written[hrvKey] = fingerprint + "lined"
+                keep(hrvKey, fingerprint + "lined")
             }
             if (!spo2Done) {
                 if (written[spo2Key] != null) client.deleteRecords(OxygenSaturationRecord::class, inside)
@@ -393,7 +408,7 @@ class HealthConnectSync(private val context: Context, private val repo: Reposito
                 }
                 put(records)
                 count("SpO₂", records.size)
-                written[spo2Key] = fingerprint + "lined"
+                keep(spo2Key, fingerprint + "lined")
             }
         }
         val main = HcPlanner.mainNights(nights, zone)
@@ -427,11 +442,18 @@ class HealthConnectSync(private val context: Context, private val repo: Reposito
             val id = HcPlanner.recordId("breathing", st.gen, v.date)
             add(id, "${v.at}|${v.value}", build { RespiratoryRateRecord(at(v.at), off(v.at, zone), v.value, Metadata.autoRecorded(dev, id, version)) })
         }
+        if (skinOn && !st.skinWithBaseline) {
+            client.deleteRecords(SkinTemperatureRecord::class, TimeRangeFilter.between(Instant.EPOCH, Instant.now().plusSeconds(2 * 86_400L)))
+            written.keys.removeAll { it.startsWith("baseline-skintemp-") }
+        }
         if (skinOn) for ((v, night) in HcPlanner.skinTemps(summary, sinceDate, main, zone)) {
-            val id = HcPlanner.recordId("skintemp", st.gen, v.date)
+            // Stamped like the breathing rate so it's filed under the wake-up day, with Zepp's deviation on top of a
+            // stand-in baseline (Zepp gives only the deviation; Google Health reads baseline + delta as the temperature).
+            val id = HcPlanner.recordId("skintemp", st.gen, "${v.date}-b")
             add(id, "${v.value}", build {
                 SkinTemperatureRecord(at(v.at), off(v.at, zone), at(night.end), off(night.end, zone), Metadata.autoRecorded(dev, id, version),
-                    listOf(SkinTemperatureRecord.Delta(at(v.at), TemperatureDelta.celsius(v.value))), null, SkinTemperatureRecord.MEASUREMENT_LOCATION_WRIST)
+                    listOf(SkinTemperatureRecord.Delta(at(v.at), TemperatureDelta.celsius(v.value))), Temperature.celsius(HcPlanner.SKIN_BASELINE_C),
+                    SkinTemperatureRecord.MEASUREMENT_LOCATION_WRIST)
             })
         }
         for (w in HcPlanner.workouts(summary, historyStart, now)) {
@@ -458,6 +480,7 @@ class HealthConnectSync(private val context: Context, private val repo: Reposito
             nights = nightSpans, days = dayProgress.filterKeys { it >= sinceDate.toString() },
             scheme = if (resendAll) 7 else st.scheme,
             nightsRepaired = true,
+            skinWithBaseline = st.skinWithBaseline || skinOn,
         ))
         return counts
     }
