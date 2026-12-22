@@ -3,7 +3,6 @@ package app.baseline.ui.healthspan
 import android.content.Context
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Bloodtype
 import androidx.compose.material.icons.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.Favorite
@@ -66,7 +64,9 @@ import app.baseline.ui.charts.ChartLegend
 import app.baseline.ui.charts.KeyKind
 import app.baseline.ui.charts.LegendKey
 import app.baseline.ui.charts.TrendChart
+import app.baseline.ui.common.Chevron
 import app.baseline.ui.common.Fmt
+import app.baseline.ui.common.GroupItem
 import app.baseline.ui.common.LevelPill
 import app.baseline.ui.common.SectionCard
 import app.baseline.ui.story.Metric
@@ -117,27 +117,24 @@ private fun leverValue(p: Cha.Part): String = when (p.lever) {
     Cha.Lever.Fitness -> "VO₂max ${fmtNum(p.value)}"
 }
 
-/** The Healthspan row at the top of the Body tab. */
+/** "2.1 years younger", or "About your age" within half a year. */
+internal fun gapTitle(gap: Double): String =
+    if (abs(gap) < 0.5) "About your age" else years(gap).drop(1) + if (gap < 0) " younger" else " older"
+
+/** The Healthspan row on the Body tab. */
 @Composable
-fun HealthspanEntry(m: Model, onClick: () -> Unit) {
+fun HealthspanEntry(m: Model, index: Int, count: Int, onClick: () -> Unit) {
     val hs = remember(m) { Healthspan(m) }
-    val cs = MaterialTheme.colorScheme
-    val line = hs.cha?.let { r ->
-        hs.age?.let { a -> "Health age ${"%.0f".format(r.healthAge(a))} · you're $a" } ?: "Habits: ${years(r.gapYears)} vs your age"
-    } ?: "Needs about 5 weeks of sleep, steps and heart rate"
-    Surface(shape = RoundedCornerShape(28.dp), color = cs.surfaceContainerLow, modifier = Modifier.clip(RoundedCornerShape(28.dp)).clickable(onClick = onClick)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(32.dp).clip(CircleShape).background(Brand.health.great.copy(alpha = .16f)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Spa, null, tint = Brand.health.great, modifier = Modifier.size(18.dp))
-            }
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Healthspan", style = MaterialTheme.typography.titleMedium)
-                Text(line, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-            }
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = cs.onSurfaceVariant)
-        }
+    val gap = hs.cha?.let { r ->
+        val age = hs.age
+        val healthAge = r.healthAge(age)
+        if (age != null && healthAge != null) healthAge - age else r.gapYears
     }
+    GroupItem(
+        gap?.let(::gapTitle) ?: "Healthspan", index, count,
+        supporting = if (gap != null) "Healthspan estimate" else "Needs about 5 weeks of sleep, steps and heart rate",
+        icon = Icons.Rounded.Spa, tint = Brand.health.great, onClick = onClick, trailing = { Chevron() },
+    )
 }
 
 /**
