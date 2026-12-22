@@ -24,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,6 +40,7 @@ import app.baseline.data.showNumbers
 import app.baseline.insight.Focus
 import app.baseline.insight.InsightEngine
 import app.baseline.insight.Level
+import app.baseline.insight.NightStory
 import app.baseline.insight.Signal
 import app.baseline.ui.charts.BandSpark
 import app.baseline.ui.charts.GoalBar
@@ -51,7 +53,9 @@ import app.baseline.ui.common.SectionCard
 import app.baseline.ui.common.SectionHeading
 import app.baseline.ui.story.Metric
 import app.baseline.ui.story.now
+import app.baseline.ui.story.rollingNormal
 import app.baseline.ui.story.spec
+import app.baseline.ui.story.values
 import app.baseline.ui.theme.Brand
 import app.baseline.ui.theme.Numeric
 import app.baseline.ui.theme.isLight
@@ -77,8 +81,14 @@ internal fun DayStory(m: Model, hour: Int, past: Boolean, onTab: (Int) -> Unit) 
             }
         } else {
             val f = m.insights.focus
-            TimelineEvent(m.insights.mode?.let { modeIcon(it.mode) } ?: focusIcon(f.kind), h.steps, "Now", last = bed == null) {
+            // Advice about tonight's sleep belongs under Tonight; Now then only shows how today is going.
+            val sleepAdvice = f.kind == Focus.Kind.Sleep && bed != null && m.insights.mode == null
+            TimelineEvent(m.insights.mode?.let { modeIcon(it.mode) } ?: if (sleepAdvice) Icons.Rounded.DirectionsWalk else focusIcon(f.kind), h.steps, "Now", last = bed == null) {
                 SectionCard(onClick = { onTab(3) }, padding = 18.dp) {
+                    if (sleepAdvice) {
+                        StepsProgress(m, hour)
+                        return@SectionCard
+                    }
                     Text(f.title, style = MaterialTheme.typography.titleLarge)
                     Text(f.body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
                     // Targets are paused in rest, sick and travel mode, so there's nothing to measure against.
@@ -92,7 +102,10 @@ internal fun DayStory(m: Model, hour: Int, past: Boolean, onTab: (Int) -> Unit) 
             }
             if (bed != null) TimelineEvent(Icons.Rounded.NightsStay, null, "Tonight", last = true) {
                 SectionCard(onClick = { onTab(1) }, padding = 18.dp) {
-                    Text("Be in bed by ${InsightEngine.fmtTime(bed)}", style = MaterialTheme.typography.titleMedium)
+                    if (sleepAdvice) {
+                        Text(f.title, style = MaterialTheme.typography.titleLarge)
+                        Text(f.body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+                    } else Text("Be in bed by ${InsightEngine.fmtTime(bed)}", style = MaterialTheme.typography.titleMedium)
                 }
             }
         }
@@ -153,7 +166,7 @@ private fun NightCard(m: Model, hold: Boolean, onClick: () -> Unit) {
             else -> Row(Modifier.fillMaxWidth()) {
                 Text(Fmt.duration(s.asleepMin), style = MaterialTheme.typography.ringValue, modifier = Modifier.alignByBaseline())
                 Text(
-                    "need ${Fmt.duration(s.needMin)}", style = MaterialTheme.typography.bodySmall.merge(Numeric), color = muted, textAlign = TextAlign.End,
+                    "need ${NightStory.hours(s.needMin)}", style = MaterialTheme.typography.bodySmall.merge(Numeric), color = muted, textAlign = TextAlign.End,
                     modifier = Modifier.weight(1f).padding(start = 12.dp).alignByBaseline(),
                 )
             }
@@ -228,7 +241,8 @@ internal fun SignalCard(m: Model, metric: Metric, signal: Signal, modifier: Modi
     val sp = spec(metric, Brand.health)
     val n = now(m, metric, sp)
     val numbers = m.settings.showNumbers()
-    val band = signal.baseline?.let { it.low..it.high }
+    // The same "your normal" as on the metric's own page, so the two never disagree.
+    val band = remember(m, metric) { rollingNormal(values(m, metric, 28), 28).lastOrNull() }
     val chip = signalChip(signal)
     val notes = buildList {
         if (signal.today == null) add("No reading last night")

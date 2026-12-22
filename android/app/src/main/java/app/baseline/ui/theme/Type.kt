@@ -2,30 +2,21 @@ package app.baseline.ui.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.googlefonts.Font
-import androidx.compose.ui.text.googlefonts.GoogleFont
 import androidx.compose.ui.unit.sp
 import app.baseline.R
 
 /**
- * Google Sans Flex, downloaded through Google Play services and cached on the phone. Without Play services (or before
- * the first download finishes) text shows in the system font, so nothing ever waits for it.
+ * Google Sans Flex (SIL OFL, see assets/licenses), bundled as three small static files with Latin letters, numbers and
+ * signs; other scripts show in the system font. Bundled because a downloaded font can arrive one weight at a time, which
+ * mixes two typefaces on a page. Nothing heavier than SemiBold: Regular for headlines, Medium for numbers.
  */
-private val FontProvider = GoogleFont.Provider(
-    providerAuthority = "com.google.android.gms.fonts",
-    providerPackage = "com.google.android.gms",
-    certificates = R.array.com_google_android_gms_fonts_certs,
-)
-
-private val GoogleSansFlex = GoogleFont("Google Sans Flex")
-
-/** Nothing heavier than SemiBold is loaded: the look is Regular for headlines and Medium for numbers. */
 val AppFontFamily = FontFamily(
-    listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold).map { w ->
-        Font(googleFont = GoogleSansFlex, fontProvider = FontProvider, weight = w)
-    },
+    Font(R.font.google_sans_flex_regular, FontWeight.Normal),
+    Font(R.font.google_sans_flex_medium, FontWeight.Medium),
+    Font(R.font.google_sans_flex_semibold, FontWeight.SemiBold),
 )
 
 private val base = Typography()
@@ -52,8 +43,11 @@ internal val BaselineTypography = Typography(
     labelSmall = base.labelSmall.app(12, 16, FontWeight.Medium),
 )
 
-/** Tabular numerals so values don't jiggle as they change. */
-val Numeric = TextStyle(fontFeatureSettings = "tnum")
+/**
+ * Marks text that is mostly numbers. No tabular figures: in Google Sans Flex they also widen the spaces and the decimal
+ * point ("34 . 2 kg").
+ */
+val Numeric = TextStyle()
 
 /** The sentence under a page title. */
 val Typography.lead: TextStyle get() = bodyLarge.copy(fontSize = 17.sp, lineHeight = 25.sp)
