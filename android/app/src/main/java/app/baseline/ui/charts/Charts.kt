@@ -560,66 +560,6 @@ private fun DrawScope.drawLabel(m: TextMeasurer, text: String, at: Offset, style
     drawText(m, text, topLeft = at, style = style)
 }
 
-/** Sleep stages over the night. stages = (startSec, endSec, stage). */
-@Composable
-fun Hypnogram(
-    stages: List<Triple<Long, Long, String>>,
-    colors: Map<String, Color>,
-    timeLabel: (Long) -> String,
-    modifier: Modifier = Modifier,
-    zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
-) {
-    val measurer = rememberTextMeasurer()
-    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val p = rememberGrow(stages.size)
-    val connector = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .28f)
-    Canvas(modifier.fillMaxWidth().height(176.dp)) {
-        if (stages.isEmpty()) return@Canvas
-        val lanes = listOf("awake", "rem", "light", "deep")
-        val bottom = 20.dp.toPx()
-        val laneH = (size.height - bottom) / lanes.size
-        val t0 = stages.first().first; val t1 = stages.last().second
-        val span = (t1 - t0).coerceAtLeast(1).toFloat()
-        fun x(t: Long) = (t - t0) / span * size.width
-        val barH = laneH * .7f
-        // Faint lane guides, then each stage as a block in its lane. Adjacent blocks of the same stage are joined and
-        // blocks get a minimum width, so a restless stretch reads as a band rather than a mess of hairlines.
-        lanes.indices.forEach { i ->
-            val cy = i * laneH + laneH / 2
-            drawLine(colors[lanes[i]]?.copy(alpha = .12f) ?: Color.Gray, Offset(0f, cy), Offset(size.width, cy), 1.dp.toPx())
-        }
-        val merged = smoothStages(stages)
-        clipReveal(p) {
-            val minW = 3.dp.toPx()
-            // Thin step connectors first, so the night reads as one path through the lanes.
-            merged.zipWithNext().forEach { (a, b) ->
-                val la = lanes.indexOf(a.third).coerceAtLeast(0); val lb = lanes.indexOf(b.third).coerceAtLeast(0)
-                val xx = x(b.first)
-                drawLine(connector, Offset(xx, la * laneH + laneH / 2), Offset(xx, lb * laneH + laneH / 2), 1.5.dp.toPx(), cap = StrokeCap.Round)
-            }
-            merged.forEach { (a, b, st) ->
-                val lane = lanes.indexOf(st).coerceAtLeast(0)
-                val c = colors[st] ?: Color.Gray
-                val yTop = lane * laneH + (laneH - barH) / 2
-                val xa = x(a); val xb = max(x(b), xa + minW)
-                drawRoundRect(c, Offset(xa, yTop), Size(xb - xa, barH), CornerRadius(minOf(barH / 2.5f, (xb - xa) / 2)))
-            }
-        }
-        val style = TextStyle(fontFamily = AppFontFamily, fontSize =12.sp, color = labelColor)
-        // Labels on round hours (every 1–2 h) rather than at the odd start/end minute.
-        val hours = ((t1 - t0) / 3600).coerceAtLeast(1)
-        val stepH = if (hours > 6) 2 else 1
-        val off = zone.rules.getOffset(java.time.Instant.ofEpochSecond(t0)).totalSeconds
-        var t = ((t0 + off) / 3600 + 1) * 3600 - off
-        while (t < t1) {
-            val m = measurer.measure(timeLabel(t), style)
-            val xx = x(t) - m.size.width / 2
-            if (xx >= 0 && xx + m.size.width <= size.width) drawText(m, topLeft = Offset(xx, size.height - m.size.height))
-            t += stepH * 3600
-        }
-    }
-}
-
 /** Horizontal stacked proportion bar. */
 @Composable
 fun StackBar(parts: List<Pair<Float, Color>>, modifier: Modifier = Modifier, height: Dp = 12.dp) {

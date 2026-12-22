@@ -83,7 +83,7 @@ fun NightStrip(stages: List<Triple<Long, Long, String>>, colors: Map<String, Col
     }
 }
 
-/** Progress to a goal:a rounded bar on a quiet track. */
+/** Progress to a goal: a rounded bar on a quiet track. */
 @Composable
 fun GoalBar(fraction: Float, color: Color, description: String, modifier: Modifier = Modifier) {
     val p = rememberGrow(fraction)
