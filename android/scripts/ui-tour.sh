@@ -9,8 +9,29 @@ OUT=${OUT:-ui-tour}
 mkdir -p "$OUT"
 APK=$(ls app/build/outputs/apk/debug/*.apk | head -1)
 
+# No single adb call may hang the tour: without a device, "adb shell settings" waits for ever.
+adb() { timeout 90 adb "$@"; }
+
 adb install -r -g "$APK" || { echo "::error::Could not install $APK"; exit 1; }
 adb logcat -c
+# Written as it happens, so the log survives when the emulator doesn't.
+command adb logcat > "$OUT/logcat.txt" 2>/dev/null &
+LOGCAT=$!
+trap 'kill $LOGCAT 2>/dev/null' EXIT
+
+# Stop at once when the emulator is gone, with what the host knows about why.
+alive() {
+  [ "$(adb get-state 2>/dev/null)" = device ] && return 0
+  sleep 10
+  [ "$(adb get-state 2>/dev/null)" = device ] && return 0
+  echo "::error::The emulator went away ($1)"
+  echo "--- emulator process"; pgrep -af qemu | cut -c1-160
+  echo "--- memory"; free -m
+  echo "--- kernel"; sudo dmesg 2>/dev/null | tail -15
+  echo "--- last lines from the app and system"
+  grep -E "app.baseline|FATAL|ANR|lowmemory|SurfaceFlinger|RenderThread|HWUI" "$OUT/logcat.txt" | tail -60
+  exit 1
+}
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
@@ -40,7 +61,7 @@ clear_dialogs() {
 
 FAILS=0
 fail() { echo "::error::$1"; FAILS=$((FAILS + 1)); }
-shot() { sleep "${2:-3}"; clear_dialogs; adb exec-out screencap -p > "$OUT/$1.png"; echo "shot $1"; }
+shot() { sleep "${2:-3}"; alive "before $1"; clear_dialogs; adb exec-out screencap -p > "$OUT/$1.png"; echo "shot $1"; }
 # The screen on display must contain $2 (a piece of the UI dump), else the tour fails at the end.
 expect() {
   local i
@@ -77,7 +98,7 @@ find_and_tap() {
 start_tab() { adb shell am start -n "$PKG/$ACT" --ei baseline.tab "$1" -f 0x34000000 >/dev/null; }
 # Tab n (0 Today, 1 Sleep, 2 Body, 3 Move) at its top, with any page above it closed. Going through another tab
 # first resets the scroll position.
-open_tab() { start_tab $(( ($1 + 1) % 4 )); sleep 2; start_tab "$1"; sleep 3; }
+open_tab() { alive "opening tab $1"; start_tab $(( ($1 + 1) % 4 )); sleep 2; start_tab "$1"; sleep 3; }
 
 # One text per tab that sits near the top and, unlike the tab's name, isn't in the bottom bar.
 TAB_NAMES=(today sleep body move)
@@ -161,7 +182,7 @@ sleep 8
 clear_dialogs
 if ! dump | grep -q 'content-desc="Settings"'; then
   echo "::error::Could not enter the demo"; dump > "$OUT/no-demo.xml"; adb exec-out screencap -p > "$OUT/no-demo.png"
-  adb logcat -d > "$OUT/logcat.txt"; grep -A25 "FATAL EXCEPTION" "$OUT/logcat.txt" | head -60
+  grep -A25 "FATAL EXCEPTION" "$OUT/logcat.txt" | head -60
   exit 1
 fi
 
@@ -172,7 +193,7 @@ adb shell settings put system font_scale 1.3; sleep 3
 tabs font130; run_page font130
 adb shell settings put system font_scale 1.0
 
-adb logcat -d > "$OUT/logcat.txt"
+alive "at the end"
 # Only the app's own crashes: system apps on a CI emulator crash now and then.
 if grep -A3 "FATAL EXCEPTION" "$OUT/logcat.txt" | grep -q "Process: $PKG" || grep -q "ANR in $PKG" "$OUT/logcat.txt"; then
   echo "::error::Crash or ANR during the UI tour"

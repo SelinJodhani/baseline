@@ -11,7 +11,7 @@ permissions:
 jobs:
   tour:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: android
