@@ -14,7 +14,7 @@ enum class Metric(val label: String) {
 enum class Reliability(val label: String) {
     High("Measured well by your watch"),
     Medium("Good for trends, not absolute values"),
-    Low("Rough estimate — look at patterns only"),
+    Low("Rough estimate, so look at patterns only"),
 }
 
 data class Story(
@@ -45,7 +45,7 @@ fun storyOf(m: Metric): Story = when (m) {
         reliability = Reliability.Medium,
     )
     Metric.Hrv -> Story(
-        tagline = "The variation between heartbeats while you sleep — your recovery barometer.",
+        tagline = "How well your body is recovering, read from the variation between heartbeats while you sleep.",
         why = "A rested nervous system lets your heart rate flex beat to beat. HRV rises as you adapt to training and falls with stress, illness, alcohol, poor sleep or overreaching. It's very personal, so the only meaningful comparison is with your own normal range.",
         lookFor = listOf(
             "The 7-day line staying inside your shaded band means you're absorbing the load.",
@@ -62,7 +62,7 @@ fun storyOf(m: Metric): Story = when (m) {
         reliability = Reliability.Medium,
     )
     Metric.RestingHr -> Story(
-        tagline = "Your lowest steady heart rate — fitness over months, strain over days.",
+        tagline = "Your lowest steady heart rate: fitness over months, strain over days.",
         why = "Over months, a lower resting heart rate means a stronger, more efficient heart, and it's linked to lower mortality. Over days, a jump of a few beats above your normal is one of the earliest signs of illness, poor sleep, heat, alcohol or accumulated fatigue.",
         lookFor = listOf(
             "3 or more bpm above your normal for a day or two means ease off and sleep more.",
@@ -91,7 +91,7 @@ fun storyOf(m: Metric): Story = when (m) {
         reliability = Reliability.Medium,
     )
     Metric.Sleep -> Story(
-        tagline = "Time actually asleep — the foundation everything else sits on.",
+        tagline = "Time actually asleep, the foundation everything else sits on.",
         why = "Adults need 7–9 hours. Regularly sleeping under 7 is linked to higher risk of heart disease, diabetes and depression, and to worse mood, focus and training. Short sleep also shows up in your HRV and resting HR the next morning.",
         lookFor = listOf(
             "A 7-night average at or near your need.",
@@ -248,7 +248,7 @@ fun storyOf(m: Metric): Story = when (m) {
         reliability = Reliability.High,
     )
     Metric.Active -> Story(
-        tagline = "Minutes your heart was working — the WHO way.",
+        tagline = "Minutes your heart was working, counted the way the WHO does.",
         why = "The WHO recommends 150–300 minutes of moderate activity a week, or half that if vigorous, with vigorous minutes counting double. Meeting it is linked to about 30% lower all-cause mortality. Above 300 adds a little more benefit.",
         lookFor = listOf(
             "The rolling 7-day total against your weekly target.",
@@ -263,7 +263,7 @@ fun storyOf(m: Metric): Story = when (m) {
         reliability = Reliability.Medium,
     )
     Metric.Vo2 -> Story(
-        tagline = "Your cardiorespiratory fitness — the strongest single predictor of longevity.",
+        tagline = "Your cardio fitness, the strongest single predictor of longevity.",
         why = "Higher fitness is linked to dramatically lower mortality: each 1-MET gain cuts risk by about 13%, and the least-fit fifth of people carry several times the risk of the fittest. It responds to training at any age.",
         lookFor = listOf(
             "The trend over 2–3 months. Watch estimates can be about 10% off in absolute terms.",
@@ -320,7 +320,7 @@ fun storyOf(m: Metric): Story = when (m) {
         reliability = Reliability.Low,
     )
     Metric.Weight -> Story(
-        tagline = "Body weight — read the trend, not the daily number.",
+        tagline = "Read the trend, not the daily number.",
         why = "Daily readings swing 1–2 kg with water, salt and food. A smoothed trend line shows what's actually happening, so you can react to real change rather than noise.",
         lookFor = listOf(
             "The trend line's direction over 2–4 weeks.",

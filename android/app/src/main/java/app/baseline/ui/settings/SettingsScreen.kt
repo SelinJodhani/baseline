@@ -24,7 +24,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
@@ -42,8 +41,14 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -99,7 +104,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.baseline.AppViewModel
 import app.baseline.BuildConfig
 import app.baseline.ui.common.Fmt
+import app.baseline.ui.common.Chevron
 import app.baseline.ui.common.SectionCard
+import app.baseline.ui.common.TintIcon
 import app.baseline.ui.onboarding.SETUP_GUIDE_URL
 import kotlin.math.roundToInt
 
@@ -146,9 +153,8 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onConnect: () -> Unit) 
         "bridge" -> SettingsPage("Bridge", onBack = { page = null }) {
             item {
                 SectionCard {
-                    Spacer(Modifier.height(8.dp))
                     if (s.demo) {
-                        Text("Demo mode — a fictional person's data.", style = MaterialTheme.typography.bodyMedium)
+                        Text("Demo data from a fictional person", style = MaterialTheme.typography.bodyLarge)
                     } else if (s.hcOnly) {
                         Text("Reading from Health Connect on this phone", style = MaterialTheme.typography.bodyLarge)
                         Text(
@@ -163,7 +169,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onConnect: () -> Unit) 
                         )
                     }
                     Spacer(Modifier.height(14.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         FilledTonalButton(onClick = onConnect) { Text(if (s.demo || s.serverUrl.isBlank()) "Connect a bridge" else "Change") }
                         OutlinedButton(onClick = { confirmSignOut = true }) { Text(when { s.demo -> "Leave demo"; s.hcOnly -> "Stop"; else -> "Disconnect" }) }
                     }
@@ -176,7 +182,6 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onConnect: () -> Unit) 
         "goals" -> SettingsPage("Goals", onBack = { page = null }) {
             item {
                 SectionCard {
-                    Spacer(Modifier.height(4.dp))
                     Text("Used for sleep debt, bedtime suggestions and progress rings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(12.dp))
                     SliderSetting("Sleep need", Fmt.duration(s.sleepNeedMin), s.sleepNeedMin.toFloat(), 360f..600f, 15) { v -> vm.update { it.copy(sleepNeedMin = v) } }
@@ -221,7 +226,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onConnect: () -> Unit) 
                     }
                     TextButton(onClick = { whatsSent = !whatsSent }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text(if (whatsSent) "Hide what's sent" else "What's sent to Gemini") }
                     if (whatsSent) Text(
-                        "When on, once a day Baseline sends Gemini a short text summary of the numbers you see on Today (scores, averages, targets) — never raw readings, times or anything that identifies you — and shows a three-sentence brief. Explanations on metric pages and lab results are sent only when you tap them. A lab report or InBody sheet you upload is sent once to read its values; only the values are kept, encrypted on this phone. Google's API terms apply to what is sent.",
+                        "When on, once a day Baseline sends Gemini a short text summary of the numbers you see on Today (scores, averages, targets) and shows a three-sentence brief. It never sends raw readings, times or anything that identifies you. Explanations on metric pages and lab results are sent only when you tap them. A lab report or InBody sheet you upload is sent once to read its values; only the values are kept, encrypted on this phone. Google's API terms apply to what is sent.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -257,7 +262,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onConnect: () -> Unit) 
         "widgets" -> SettingsPage("Widgets", onBack = { page = null }) {
             item {
                 SectionCard {
-                    Text("Glanceable health on your home screen — and on the lock screen where your phone supports it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Glanceable health on your home screen, and on the lock screen where your phone supports it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(12.dp))
                     val widgets = listOf(
                         "Today" to app.baseline.widget.TodayWidgetReceiver::class.java,
@@ -463,30 +468,32 @@ private fun SettingsPage(title: String, onBack: () -> Unit, content: androidx.co
     }
 }
 
-/** One card holding a group of rows, with hairlines between them. */
+/**
+ * A group of [RowShell] rows: big corners outside, small ones between, like `Group` elsewhere. The group clips its outer
+ * corners, so rows that come and go need no index.
+ */
 @Composable
 internal fun SettingsGroup(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(Modifier.padding(vertical = 6.dp), content = content)
-    }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)), verticalArrangement = Arrangement.spacedBy(2.dp), content = content)
 }
 
 @Composable
 internal fun RowShell(
     icon: ImageVector, title: String, summary: String?, onClick: (() -> Unit)?,
-    summaryLines: Int = 1, iconTint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    titleColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
+    iconTint: Color? = null, titleColor: Color = Color.Unspecified,
     trailing: @Composable () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 20.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = iconTint, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(18.dp))
+        TintIcon(icon, iconTint)
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = titleColor)
-            summary?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = summaryLines, overflow = TextOverflow.Ellipsis) }
+            Text(title, style = MaterialTheme.typography.titleMedium, color = titleColor)
+            summary?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         Spacer(Modifier.width(12.dp))
         trailing()
@@ -495,11 +502,11 @@ internal fun RowShell(
 
 @Composable
 internal fun NavRow(icon: ImageVector, title: String, summary: String?, onClick: () -> Unit) =
-    RowShell(icon, title, summary, onClick, summaryLines = 2) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+    RowShell(icon, title, summary, onClick) { Chevron() }
 
 @Composable
 internal fun ToggleRow(icon: ImageVector, title: String, summary: String?, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) =
-    RowShell(icon, title, summary, if (enabled) ({ onChange(!checked) }) else null, summaryLines = 2) { Switch(checked = checked, onCheckedChange = onChange, enabled = enabled) }
+    RowShell(icon, title, summary, if (enabled) ({ onChange(!checked) }) else null) { Switch(checked = checked, onCheckedChange = onChange, enabled = enabled) }
 
 /** A row that picks one of a few options from a small menu. */
 @Composable
@@ -543,13 +550,14 @@ private fun SliderSetting(label: String, value: String, current: Float, range: C
         Slider(
             value = v, onValueChange = { v = it }, valueRange = range,
             onValueChangeFinished = { onDone(shown) },
+            modifier = Modifier.semantics { contentDescription = label },
         )
     }
 }
 
 @Composable
 private fun Link(text: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 48.dp).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
     }

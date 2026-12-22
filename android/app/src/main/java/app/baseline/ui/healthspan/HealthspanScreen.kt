@@ -2,30 +2,24 @@ package app.baseline.ui.healthspan
 
 import android.content.Context
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
+import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bloodtype
-import androidx.compose.material.icons.rounded.DirectionsRun
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Spa
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,13 +30,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -66,9 +61,14 @@ import app.baseline.ui.charts.ChartLegend
 import app.baseline.ui.charts.KeyKind
 import app.baseline.ui.charts.LegendKey
 import app.baseline.ui.charts.TrendChart
+import app.baseline.ui.common.Chevron
 import app.baseline.ui.common.Fmt
+import app.baseline.ui.common.Group
+import app.baseline.ui.common.GroupItem
 import app.baseline.ui.common.LevelPill
 import app.baseline.ui.common.SectionCard
+import app.baseline.ui.common.TintIcon
+import app.baseline.ui.common.ValueText
 import app.baseline.ui.story.Metric
 import app.baseline.ui.theme.Brand
 import app.baseline.ui.theme.Numeric
@@ -117,27 +117,24 @@ private fun leverValue(p: Cha.Part): String = when (p.lever) {
     Cha.Lever.Fitness -> "VO₂max ${fmtNum(p.value)}"
 }
 
-/** The Healthspan row at the top of the Body tab. */
+/** "2.1 years younger", or "About your age" within half a year. */
+internal fun gapTitle(gap: Double): String =
+    if (abs(gap) < 0.5) "About your age" else years(gap).drop(1) + if (gap < 0) " younger" else " older"
+
+/** The Healthspan row on the Body tab. */
 @Composable
-fun HealthspanEntry(m: Model, onClick: () -> Unit) {
+fun HealthspanEntry(m: Model, index: Int, count: Int, onClick: () -> Unit) {
     val hs = remember(m) { Healthspan(m) }
-    val cs = MaterialTheme.colorScheme
-    val line = hs.cha?.let { r ->
-        hs.age?.let { a -> "Health age ${"%.0f".format(r.healthAge(a))} · you're $a" } ?: "Habits: ${years(r.gapYears)} vs your age"
-    } ?: "Needs about 5 weeks of sleep, steps and heart rate"
-    Surface(shape = RoundedCornerShape(28.dp), color = cs.surfaceContainerLow, modifier = Modifier.clip(RoundedCornerShape(28.dp)).clickable(onClick = onClick)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(32.dp).clip(CircleShape).background(Brand.health.great.copy(alpha = .16f)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Spa, null, tint = Brand.health.great, modifier = Modifier.size(18.dp))
-            }
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Healthspan", style = MaterialTheme.typography.titleMedium)
-                Text(line, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-            }
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = cs.onSurfaceVariant)
-        }
+    val gap = hs.cha?.let { r ->
+        val age = hs.age
+        val healthAge = r.healthAge(age)
+        if (age != null && healthAge != null) healthAge - age else r.gapYears
     }
+    GroupItem(
+        gap?.let(::gapTitle) ?: "Healthspan", index, count,
+        supporting = if (gap != null) "Healthspan estimate" else "Needs about 5 weeks of sleep, steps and heart rate",
+        icon = Icons.Rounded.Spa, tint = Brand.health.great, onClick = onClick, trailing = { Chevron() },
+    )
 }
 
 /**
@@ -166,15 +163,8 @@ fun HealthspanScreen(m: Model, onBack: () -> Unit, onOpenSettings: () -> Unit, o
                     return@SectionCard
                 }
                 val (words, level) = gapWords(r.gapYears)
-                Row(verticalAlignment = Alignment.Bottom) {
-                    val big = hs.age?.let { "%.0f".format(r.healthAge(it)) } ?: years(r.gapYears).substringBefore(" ")
-                    Text(big, style = MaterialTheme.typography.displayMedium.merge(Numeric), fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        hs.age?.let { "health age · you're $it" } ?: "years vs your age",
-                        style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp),
-                    )
-                }
+                val big = hs.age?.let { "%.0f".format(r.healthAge(it)) } ?: years(r.gapYears).substringBefore(" ")
+                BigNumber(big, hs.age?.let { "health age, you're $it" } ?: "years from your age")
                 LevelPill(words, level)
                 if (hs.age == null) TextButton(onClick = onOpenSettings, modifier = Modifier.padding(top = 4.dp)) { Text("Add your birth year to see your health age") }
                 Spacer(Modifier.height(18.dp))
@@ -199,24 +189,15 @@ fun HealthspanScreen(m: Model, onBack: () -> Unit, onOpenSettings: () -> Unit, o
         if (hs.whatIfs.isNotEmpty()) item {
             SectionLabel("What would move it")
             Spacer(Modifier.height(8.dp))
-            Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                Column {
-                    hs.whatIfs.take(4).forEachIndexed { i, w ->
-                        if (i > 0) HorizontalDivider(Modifier.padding(start = 20.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .4f))
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(w.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                            Spacer(Modifier.width(12.dp))
-                            Surface(shape = CircleShape, color = h.great.copy(alpha = .16f)) {
-                                Text(
-                                    "−${"%.1f".format(w.yearsGained)} y", style = MaterialTheme.typography.labelLarge.merge(Numeric),
-                                    color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                )
-                            }
-                        }
-                    }
+            val shown = hs.whatIfs.take(4)
+            Group {
+                shown.forEachIndexed { i, w ->
+                    GroupItem(w.text, i, shown.size, icon = leverIcon(w.lever), tint = h.great, trailing = {
+                        Text("−${"%.1f".format(w.yearsGained)} y", style = MaterialTheme.typography.titleMedium.merge(Numeric), color = h.great)
+                    })
                 }
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
                 "Exact changes to the formula, holding everything else the same. They show where the years are; your body's response will vary.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp),
@@ -234,7 +215,7 @@ fun HealthspanScreen(m: Model, onBack: () -> Unit, onOpenSettings: () -> Unit, o
                     val since = pts.firstOrNull { p -> p.second != null }?.first?.let { d -> Fmt.dayMonth(d) } ?: ""
                     Text(
                         if (it.steady) "Steady since $since" else "${"%.1f".format(abs(it.delta))} years ${if (it.delta < 0) "younger" else "older"} since $since",
-                        style = MaterialTheme.typography.titleMedium, color = tint, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp),
+                        style = MaterialTheme.typography.titleMedium, color = tint, modifier = Modifier.padding(top = 4.dp),
                     )
                 }
                 Spacer(Modifier.height(4.dp))
@@ -246,7 +227,7 @@ fun HealthspanScreen(m: Model, onBack: () -> Unit, onOpenSettings: () -> Unit, o
                     height = 180.dp,
                 )
                 Spacer(Modifier.height(8.dp))
-                ChartLegend(listOf(LegendKey(KeyKind.Line, tint, if (hs.age != null) "Health age, each week's 90 days" else "Years vs your age"), LegendKey(KeyKind.Dash, h.great, "Your age")))
+                ChartLegend(listOf(LegendKey(KeyKind.Line, tint, if (hs.age != null) "Health age, each week's 90 days" else "Years from your age"), LegendKey(KeyKind.Dash, h.great, "Your age")))
             }
         }
         // --- AI plan
@@ -254,7 +235,7 @@ fun HealthspanScreen(m: Model, onBack: () -> Unit, onOpenSettings: () -> Unit, o
         // --- Fitness
         item {
             SectionCard(onClick = { onMetric(Metric.Vo2) }) {
-                CardTitle(Icons.Rounded.DirectionsRun, "Fitness", h.steps, "VO₂max for your age")
+                CardTitle(Icons.AutoMirrored.Rounded.DirectionsRun,"Fitness", h.steps, "VO₂max for your age")
                 Spacer(Modifier.height(12.dp))
                 val band = hs.adv.vo2Band
                 val vo2 = hs.adv.vo2Median
@@ -295,17 +276,29 @@ fun HealthspanScreen(m: Model, onBack: () -> Unit, onOpenSettings: () -> Unit, o
 }
 
 @Composable
-private fun CardTitle(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, tint: Color, subtitle: String) {
+private fun CardTitle(icon: ImageVector, title: String, tint: Color, subtitle: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(32.dp).clip(CircleShape).background(tint.copy(alpha = .16f)), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
-        }
-        Spacer(Modifier.width(12.dp))
-        Column {
+        TintIcon(icon, tint)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+}
+
+/** An age with what it is, in small print. */
+@Composable
+private fun BigNumber(value: String, words: String) =
+    ValueText(value, words, Modifier.padding(bottom = 8.dp), MaterialTheme.typography.displayMedium.merge(Numeric))
+
+private fun leverIcon(l: Cha.Lever): ImageVector = when (l) {
+    Cha.Lever.Sleep -> Icons.Rounded.Bedtime
+    Cha.Lever.RestingHr -> Icons.Rounded.Favorite
+    Cha.Lever.ActiveZone -> Icons.Rounded.Bolt
+    Cha.Lever.Steps -> Icons.AutoMirrored.Rounded.DirectionsWalk
+    Cha.Lever.Regularity -> Icons.Rounded.Schedule
+    Cha.Lever.Fitness -> Icons.AutoMirrored.Rounded.DirectionsRun
 }
 
 /** One habit: name and value on the left, a bar growing from the centre (green = years off, amber = years on). */
@@ -322,11 +315,12 @@ private fun LeverRow(p: Cha.Part, scale: Double) {
             }
             Text(
                 if (abs(p.years) < 0.05) "0" else "${if (p.years > 0) "+" else "−"}${"%.1f".format(abs(p.years))} y",
-                style = MaterialTheme.typography.titleMedium.merge(Numeric), fontWeight = FontWeight.SemiBold, color = c,
+                style = MaterialTheme.typography.titleMedium.merge(Numeric), color = c,
             )
         }
         Spacer(Modifier.height(6.dp))
-        Canvas(Modifier.fillMaxWidth().height(8.dp)) {
+        val words = if (abs(p.years) < 0.05) "${p.lever.label} makes no difference" else "${p.lever.label} ${if (p.years > 0) "adds" else "takes off"} ${"%.1f".format(abs(p.years))} years"
+        Canvas(Modifier.fillMaxWidth().height(8.dp).semantics { contentDescription = words }) {
             val mid = size.width / 2
             drawRoundRect(track, Offset.Zero, size, CornerRadius(size.height / 2))
             drawRect(track.copy(alpha = 1f), Offset(mid - 1, 0f), Size(2f, size.height))
@@ -348,11 +342,7 @@ private fun BloodCard(p: PhenoAge.Outcome?, onLabs: () -> Unit, onOpenSettings: 
         Spacer(Modifier.height(12.dp))
         when (p) {
             is PhenoAge.Result -> {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text("%.0f".format(p.phenoAge), style = MaterialTheme.typography.displaySmall.merge(Numeric), fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.width(10.dp))
-                    Text("blood age · you were ${p.age.roundToInt()}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
-                }
+                BigNumber("%.0f".format(p.phenoAge), "blood age, you were ${p.age.roundToInt()}")
                 val g = p.gap
                 LevelPill(
                     when { g <= -2 -> "${"%.0f".format(-g)} years younger than your age"; g < 2 -> "About your age"; else -> "${"%.0f".format(g)} years older than your age" },

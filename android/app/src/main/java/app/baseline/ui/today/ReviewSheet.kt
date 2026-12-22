@@ -1,6 +1,5 @@
 package app.baseline.ui.today
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -12,9 +11,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EditNote
@@ -44,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import app.baseline.Model
 import app.baseline.data.Journal
 import app.baseline.data.Tags
+import app.baseline.ui.common.GroupItem
 import java.time.LocalDate
 
 /**
@@ -60,25 +60,17 @@ fun wantsReview(m: Model): Boolean {
     return e?.focus != null || m.journal.entries.keys.any { it < todayKey }
 }
 
-/** One quiet line under the hero; it disappears once yesterday is answered or waved away. */
+/** One quiet row after the day's story; it disappears once yesterday is answered or waved away. */
 @Composable
 fun ReviewRow(onOpen: () -> Unit, onDismiss: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    Surface(shape = MaterialTheme.shapes.large, color = cs.surfaceContainerLow) {
-        Row(
-            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).clickable(onClick = onOpen).padding(start = 20.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Rounded.EditNote, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(14.dp))
-            Text("How was yesterday?", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-            Text("Add", style = MaterialTheme.typography.labelLarge, color = cs.primary)
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = cs.primary, modifier = Modifier.size(20.dp))
+    GroupItem(
+        "How was yesterday?", 0, 1, supporting = "Add what might have affected your night", icon = Icons.Rounded.EditNote, onClick = onOpen,
+        trailing = {
             IconButton(onClick = onDismiss) {
-                Icon(Icons.Rounded.Close, "Not today", tint = cs.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Close, "Not today", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
             }
-        }
-    }
+        },
+    )
 }
 
 /**
@@ -96,8 +88,8 @@ fun ReviewSheet(
     val entry = journal.entry(day)
     var tags by rememberSaveable(day.toString()) { mutableStateOf(entry?.tags.orEmpty()) }
     var done by rememberSaveable(day.toString()) { mutableStateOf(entry?.focusDone) }
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = state, containerColor = cs.surfaceContainerLow) {
-        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = state, containerColor = cs.surface) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             Text(if (isToday) "How was today?" else "How was yesterday?", style = MaterialTheme.typography.headlineSmall)
             val focus = entry?.focus
             if (focus != null && !isToday) {

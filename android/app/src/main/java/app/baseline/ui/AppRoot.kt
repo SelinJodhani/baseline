@@ -46,6 +46,7 @@ import app.baseline.ui.settings.SettingsScreen
 import app.baseline.ui.sleep.SleepScreen
 import app.baseline.ui.theme.BaselineTheme
 import app.baseline.ui.today.TodayScreen
+import app.baseline.ui.body.AllMetricsScreen
 import app.baseline.ui.body.BodyScreen
 import app.baseline.ui.story.Metric
 import app.baseline.ui.story.StoryScreen
@@ -99,16 +100,17 @@ private fun Main(vm: AppViewModel) {
     var showBodyComp by rememberSaveable { mutableStateOf(false) }
     var showHealthspan by rememberSaveable { mutableStateOf(false) }
     var showRecap by rememberSaveable { mutableStateOf(false) }
+    var showAll by rememberSaveable { mutableStateOf(false) }
     val pairing by vm.pairing.collectAsStateWithLifecycle()
     LaunchedEffect(pairing) { if (pairing != null) { showConnect = true } }
     val requested by vm.requestedTab.collectAsStateWithLifecycle()
     LaunchedEffect(requested) {
-        requested?.let { tab = it.coerceIn(0, 3); story = null; showLabs = false; showBodyComp = false; showHealthspan = false; showSettings = false; showConnect = false; showRecap = false; vm.consumeTab() }
+        requested?.let { tab = it.coerceIn(0, 3); story = null; showLabs = false; showBodyComp = false; showHealthspan = false; showSettings = false; showConnect = false; showRecap = false; showAll = false; vm.consumeTab() }
     }
     val page by vm.requestedPage.collectAsStateWithLifecycle()
     LaunchedEffect(page) {
         val p = page ?: return@LaunchedEffect
-        story = null; showLabs = false; showBodyComp = false; showHealthspan = false; showSettings = false; showConnect = false
+        story = null; showLabs = false; showBodyComp = false; showHealthspan = false; showSettings = false; showConnect = false; showAll = false
         when (p) {
             app.baseline.PAGE_RECAP -> { showRecap = true; vm.consumePage() }
             app.baseline.PAGE_REVIEW_TODAY -> { showRecap = false; tab = 0 } // Today opens the sheet and consumes it
@@ -116,7 +118,7 @@ private fun Main(vm: AppViewModel) {
         }
     }
 
-    BackHandler(enabled = showRecap || showSettings || showConnect || showLabs || showBodyComp || showHealthspan || story != null || tab != 0) {
+    BackHandler(enabled = showRecap || showSettings || showConnect || showLabs || showBodyComp || showHealthspan || story != null || showAll || tab != 0) {
         when {
             showConnect -> showConnect = false
             showSettings -> showSettings = false
@@ -125,12 +127,13 @@ private fun Main(vm: AppViewModel) {
             showBodyComp -> showBodyComp = false
             showHealthspan -> showHealthspan = false
             story != null -> story = null
+            showAll -> showAll = false
             else -> tab = 0
         }
     }
 
     AnimatedContent(
-        targetState = when { showRecap -> 7; showConnect -> 6; showSettings -> 5; showLabs -> 4; showBodyComp -> 3; showHealthspan -> 2; story != null -> 1; else -> 0 },
+        targetState = when { showRecap -> 8; showConnect -> 7; showSettings -> 6; showLabs -> 5; showBodyComp -> 4; showHealthspan -> 3; story != null -> 2; showAll -> 1; else -> 0 },
         transitionSpec = {
             if (targetState > initialState) (slideInHorizontally { it / 3 } + fadeIn()) togetherWith fadeOut()
             else fadeIn() togetherWith (slideOutHorizontally { it / 3 } + fadeOut())
@@ -138,23 +141,24 @@ private fun Main(vm: AppViewModel) {
         label = "overlay",
     ) { layer ->
         when (layer) {
-            7 -> model?.let { m ->
+            8 -> model?.let { m ->
                 app.baseline.ui.recap.RecapScreen(m, onBack = { showRecap = false }, onSeen = { end -> if (vm.settings.value?.recapSeenFor != end) vm.update { it.copy(recapSeenFor = end) } })
             } ?: Box(Modifier.fillMaxSize())
-            6 -> ConnectScreen(
+            7 -> ConnectScreen(
                 vm, initialUrl = pairing?.first ?: vm.settings.value?.serverUrl.orEmpty(), initialToken = pairing?.second.orEmpty(),
                 onBack = { showConnect = false; vm.pairing.value = null }, onDone = { showConnect = false; showSettings = false; vm.pairing.value = null },
             )
-            5 -> SettingsScreen(vm, onBack = { showSettings = false }, onConnect = { showConnect = true })
-            4 -> LabsScreen(onBack = { showLabs = false }, onOpenSettings = { showSettings = true })
-            3 -> BodyCompScreen(onBack = { showBodyComp = false }, onOpenSettings = { showSettings = true })
-            2 -> model?.let { m ->
+            6 -> SettingsScreen(vm, onBack = { showSettings = false }, onConnect = { showConnect = true })
+            5 -> LabsScreen(onBack = { showLabs = false }, onOpenSettings = { showSettings = true })
+            4 -> BodyCompScreen(onBack = { showBodyComp = false }, onOpenSettings = { showSettings = true })
+            3 -> model?.let { m ->
                 app.baseline.ui.healthspan.HealthspanScreen(
                     m, onBack = { showHealthspan = false }, onOpenSettings = { showSettings = true }, onLabs = { showLabs = true },
                     onMetric = { story = it; showHealthspan = false },
                 )
             } ?: Box(Modifier.fillMaxSize())
-            1 -> model?.let { m -> story?.let { StoryScreen(m, it, onBack = { story = null }, onOpenSettings = { showSettings = true }) } } ?: Box(Modifier.fillMaxSize())
+            2 -> model?.let { m -> story?.let { StoryScreen(m, it, onBack = { story = null }, onOpenSettings = { showSettings = true }) } } ?: Box(Modifier.fillMaxSize())
+            1 -> model?.let { m -> AllMetricsScreen(m, onBack = { showAll = false }, onMetric = { story = it }, onRecap = { showRecap = true }) } ?: Box(Modifier.fillMaxSize())
             else -> Scaffold(
                 containerColor = MaterialTheme.colorScheme.surface,
                 bottomBar = {
@@ -189,7 +193,7 @@ private fun Main(vm: AppViewModel) {
                                     onSync = { vm.syncNow() }, onOpenZepp = { vm.syncOnReturn = true }, onRecap = { showRecap = true },
                                 )
                                 1 -> SleepScreen(m, onRefresh = { vm.pullToRefresh() }, onMetric = openMetric)
-                                2 -> BodyScreen(m, onRefresh = { vm.pullToRefresh() }, onMetric = openMetric, onLabs = { showLabs = true }, onBodyComp = { showBodyComp = true }, onHealthspan = { showHealthspan = true }, onRecap = { showRecap = true })
+                                2 -> BodyScreen(m, onRefresh = { vm.pullToRefresh() }, onMetric = openMetric, onLabs = { showLabs = true }, onBodyComp = { showBodyComp = true }, onHealthspan = { showHealthspan = true }, onSeeAll = { showAll = true })
                                 else -> ActivityScreen(m, onRefresh = { vm.pullToRefresh() }, onMetric = openMetric)
                             }
                         }

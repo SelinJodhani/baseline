@@ -29,6 +29,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -42,7 +44,9 @@ import app.baseline.ui.charts.ChartZone
 import app.baseline.ui.charts.KeyKind
 import app.baseline.ui.charts.LegendKey
 import app.baseline.ui.charts.LegendSwatch
+import app.baseline.ui.charts.lineHeightOf
 import app.baseline.ui.common.Fmt
+import app.baseline.ui.theme.AppFontFamily
 import app.baseline.ui.theme.HealthColors
 import java.time.LocalDate
 import kotlin.math.roundToInt
@@ -202,7 +206,9 @@ fun chartSetup(m: Model, metric: Metric, days: Int, sp: Spec, h: HealthColors): 
     val vals = chunks.map { c -> c.mapNotNull { raw[it] }.takeIf { it.isNotEmpty() }?.average() }
     val dates = chunks.map { allDates[it.first()] }
     val ends = chunks.map { allDates[it.last()] }
-    val rolling = chunks.map { normalDaily[it.last()] }
+    // Up to a month, today's normal is one flat band for the whole chart; longer ranges show how it moved.
+    val today = normalDaily.lastOrNull { it != null }
+    val rolling = if (k == 1) chunks.map { today } else chunks.map { normalDaily[it.last()] }
     val position = vals.mapIndexed { i, v -> val b = rolling[i]; when { v == null || b == null -> 0; v > b.endInclusive -> 1; v < b.start -> -1; else -> 0 } }
     val visible = raw.drop(from).filterNotNull()
     val stepGoal = m.settings.stepGoal.toDouble()
@@ -213,7 +219,7 @@ fun chartSetup(m: Model, metric: Metric, days: Int, sp: Spec, h: HealthColors): 
     }
     val note = when {
         metric == Metric.Readiness && m.insights.readiness.score == null ->
-            "These are Zepp's scores. Baseline's own score (and the Recover–Push zones) starts after 14 nights with HRV."
+            "These are Zepp's scores. Baseline's own score and its zones start after 14 nights with HRV."
         rolling.all { it == null } && vals.count { it != null } > 0 -> "Your normal range appears after a week of readings."
         else -> null
     }
@@ -227,7 +233,7 @@ fun chartSetup(m: Model, metric: Metric, days: Int, sp: Spec, h: HealthColors): 
         weekly = false,
         rolling = rolling, position = position, bucketDays = k, ends = ends,
         avg = visible.takeIf { it.isNotEmpty() }?.average(),
-        normalNow = normalDaily.lastOrNull { it != null },
+        normalNow = today,
         normalWindow = window,
         rows = trendRows(values(m, metric, 120), sp.higherIsBetter),
     )
@@ -276,7 +282,7 @@ private fun classicSetup(m: Model, metric: Metric, days: Int, sp: Spec, h: Healt
     }
     val note = when {
         metric == Metric.Readiness && m.insights.readiness.score == null ->
-            "These are Zepp's scores. Baseline's own score (and the Recover–Push zones) starts after 14 nights with HRV."
+            "These are Zepp's scores. Baseline's own score and its zones start after 14 nights with HRV."
         metric == Metric.Weight && vals.count { it != null } in 1..2 -> "A trend line appears after a few weigh-ins."
         else -> null
     }
@@ -307,13 +313,13 @@ fun interpolate(xs: List<Double?>): List<Double?> {
 /** Smoothing time constant for the weight trend: a reading 10 days after the last one moves the line ~63%. */
 const val WEIGHT_TAU_DAYS = 10.0
 
-/** The legend under a chart: only what's actually drawn. */
-fun ChartSetup.legend(metric: Metric, sp: Spec): List<LegendKey> = buildList {
+/** The marks on a chart, for its guide: only what's actually drawn. [outside] colours the dots outside your normal. */
+fun ChartSetup.legend(metric: Metric, sp: Spec, outside: Color = sp.color): List<LegendKey> = buildList {
     val c = sp.color
     if (rolling != null) {
-        add(LegendKey(KeyKind.Dot, c, when (bucketDays) { 1 -> dailyName(metric); 30 -> "Monthly average"; else -> "$bucketDays-day average" }))
+        add(LegendKey(KeyKind.Line, c, when (bucketDays) { 1 -> dailyName(metric); 30 -> "Monthly average"; else -> "$bucketDays day average" }))
         if (rolling.any { it != null }) add(LegendKey(KeyKind.Band, c, "Your normal (last ${if (normalWindow >= 60) "${normalWindow / 30} months" else "${normalWindow / 7} weeks"})"))
-        if (avg != null) add(LegendKey(KeyKind.Dash, c, "Average"))
+        if (position.orEmpty().any { isWorse(it, sp) }) add(LegendKey(KeyKind.Dot, outside, OUTSIDE))
         goalLabel?.let { add(LegendKey(KeyKind.Dash, c, it)) }
         return@buildList
     }
@@ -342,7 +348,7 @@ fun ChartSetup.tooltip(i: Int, sp: Spec, metric: Metric = Metric.Steps): String 
     val v = values.getOrNull(i)
     if (rolling != null) {
         val e = ends?.getOrNull(i) ?: d
-        val head = if (bucketDays == 1) "${Fmt.weekdayShort(d)} ${Fmt.dayMonth(d)}" else "${Fmt.dayMonth(d)} – ${Fmt.dayMonth(e)}"
+        val head = if (bucketDays == 1) "${Fmt.weekdayShort(d)} ${Fmt.dayMonth(d)}" else "${Fmt.dayMonth(d)} to ${Fmt.dayMonth(e)}"
         if (v == null) return "$head\nNo reading"
         val unit = if (sp.unit.isBlank() || sp.unit == "off") "" else " ${sp.unit}"
         val where = when (position?.getOrNull(i)) { 1 -> "above your normal"; -1 -> "below your normal"; else -> if (rolling[i] != null) "in your normal" else null }
@@ -384,12 +390,19 @@ fun meaningOf(metric: Metric): String = when (metric) {
     Metric.Movement -> "Active minutes per day. Today's suggested range comes from your readiness and your recent training load."
 }
 
+private const val OUTSIDE = "Outside your normal"
+
 private fun guideText(k: LegendKey): String = when (k.kind) {
-    KeyKind.Dot -> "Each dot is one day's reading. Single days are noisy, so don't read much into one dot."
-    KeyKind.Line -> if (k.label.contains("average", true) || k.label == "Trend") "The trend line smooths out day-to-day noise so you can see where you're heading. It turns green when the change is good for you and amber when it isn't." else "The line joins each day's value. Gaps mean no reading that day."
+    KeyKind.Dot -> if (k.label == OUTSIDE) "A dot marks a reading outside your range, on the side worth noticing. One is usually noise. Several in a row mean more."
+        else "Each dot is one day's reading. Single days are noisy, so don't read much into one dot."
+    KeyKind.Line -> when {
+        k.label == "Trend" -> "The trend line smooths out day to day noise so you can see where you're heading. It turns green when the change is good for you and amber when it isn't."
+        k.label.contains("average", true) -> "The line joins averages, so single days don't distract. Gaps mean no readings."
+        else -> "The line joins each day's value. Gaps mean no reading that day."
+    }
     KeyKind.Band -> "Shaded: your personal normal range, worked out from your own previous weeks. Inside it is a typical day for you."
-    KeyKind.Dash -> "Dashed: a target (${k.label}). Bars that reach it are drawn solid."
-    KeyKind.Bar -> "Each bar is one day."
+    KeyKind.Dash -> "Dashed: what you're aiming for (${k.label})."
+    KeyKind.Bar -> if (k.label.contains("week")) "Each bar is one week's daily average." else "Each bar is one day."
 }
 
 /** "How to read this chart": what the number means, a picture of its scale, and what each mark is. */
@@ -400,7 +413,7 @@ fun ChartGuideSheet(m: Model, metric: Metric, sp: Spec, setup: ChartSetup, curre
     val cs = MaterialTheme.colorScheme
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
-            Text("How to read ${metric.label.lowercase().let { if (metric == Metric.Hrv || metric == Metric.HrvTrend || metric == Metric.Vo2) metric.label else it }}", style = MaterialTheme.typography.headlineSmall)
+            Text("How to read ${inSentence(metric)}", style = MaterialTheme.typography.headlineSmall)
             Spacer(Modifier.height(16.dp))
             GuideHeading("What the number means")
             Text(meaningOf(metric), style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp))
@@ -423,7 +436,7 @@ fun ChartGuideSheet(m: Model, metric: Metric, sp: Spec, setup: ChartSetup, curre
 
             Spacer(Modifier.height(24.dp))
             GuideHeading("On the chart")
-            setup.legend(metric, sp).forEach { k ->
+            setup.legend(metric, sp, outsideColor(sp, h)).forEach { k ->
                 Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
                     LegendSwatch(k.kind, k.color, Modifier.padding(top = 4.dp))
                     Spacer(Modifier.width(12.dp))
@@ -462,7 +475,7 @@ fun ChartGuideSheet(m: Model, metric: Metric, sp: Spec, setup: ChartSetup, curre
 
 @Composable
 private fun GuideHeading(text: String) {
-    Text(text.uppercase(), style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp), color = MaterialTheme.colorScheme.primary)
+    Text(text, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary)
     Spacer(Modifier.height(8.dp))
 }
 
@@ -491,26 +504,28 @@ private fun ScaleBar(zones: List<ChartZone>, value: Double?, format: (Double) ->
     val measurer = rememberTextMeasurer()
     val cs = MaterialTheme.colorScheme
     val fg = cs.onSurface; val sub = cs.onSurfaceVariant
-    Canvas(modifier.fillMaxWidth().height(86.dp)) {
+    // Room above and below the bar for its labels, whatever the text size.
+    val line = lineHeightOf(12.sp)
+    Canvas(modifier.fillMaxWidth().height(line * 3 + 42.dp).semantics { contentDescription = "Scale" + (value?.let { ", you are at ${format(it)}" } ?: "") }) {
         val lo = zones.first().from; val hi = zones.last().to
-        val barY = 30.dp.toPx(); val barH = 14.dp.toPx(); val gap = 3.dp.toPx()
+        val barY = line.toPx() + 14.dp.toPx(); val barH = 14.dp.toPx(); val gap = 3.dp.toPx()
         fun x(v: Double) = ((v - lo) / (hi - lo) * size.width).toFloat()
         zones.forEach { z ->
             val a = x(z.from) + gap / 2; val b = x(z.to) - gap / 2
             drawRoundRect(z.color.copy(alpha = .85f), Offset(a, barY), Size((b - a).coerceAtLeast(2f), barH), CornerRadius(barH / 2))
-            val name = measurer.measure(z.label, TextStyle(fontSize = 11.sp, color = sub))
+            val name = measurer.measure(z.label, TextStyle(fontFamily = AppFontFamily, fontSize = 12.sp, color = sub))
             val cx = (a + b) / 2
             if (name.size.width < b - a + 10) drawText(name, topLeft = Offset((cx - name.size.width / 2).coerceIn(0f, size.width - name.size.width), barY + barH + 6.dp.toPx()))
             if (z != zones.last()) {
-                val edge = measurer.measure(format(z.to), TextStyle(fontSize = 10.sp, color = sub))
-                drawText(edge, topLeft = Offset(x(z.to) - edge.size.width / 2, barY + barH + 22.dp.toPx()))
+                val edge = measurer.measure(format(z.to), TextStyle(fontFamily = AppFontFamily, fontSize = 12.sp, color = sub))
+                drawText(edge, topLeft = Offset(x(z.to) - edge.size.width / 2, barY + barH + line.toPx() + 6.dp.toPx()))
             }
         }
         value?.let { v ->
             val vx = x(v.coerceIn(lo, hi)).coerceIn(4f, size.width - 4f)
             val tri = Path().apply { moveTo(vx, barY - 2.dp.toPx()); lineTo(vx - 6.dp.toPx(), barY - 10.dp.toPx()); lineTo(vx + 6.dp.toPx(), barY - 10.dp.toPx()); close() }
             drawPath(tri, fg)
-            val t = measurer.measure("You · ${format(v)}", TextStyle(fontSize = 12.sp, color = fg, fontWeight = FontWeight.SemiBold))
+            val t = measurer.measure("You: ${format(v)}", TextStyle(fontFamily = AppFontFamily, fontSize = 12.sp, color = fg, fontWeight = FontWeight.SemiBold))
             drawText(t, topLeft = Offset((vx - t.size.width / 2).coerceIn(0f, size.width - t.size.width), barY - 12.dp.toPx() - t.size.height))
         }
     }
@@ -523,13 +538,14 @@ private fun RegularityPicture(color: Color) {
     val cs = MaterialTheme.colorScheme
     val sub = cs.onSurfaceVariant; val miss = app.baseline.ui.theme.Brand.health.fair
     Column {
-        Canvas(Modifier.fillMaxWidth().height(118.dp)) {
-            val left = 52.dp.toPx(); val w = size.width - left
+        val line = lineHeightOf(12.sp)
+        Canvas(Modifier.fillMaxWidth().height(100.dp + line).semantics { contentDescription = "Two nights side by side, two hours apart" }) {
+            val style = TextStyle(fontFamily = AppFontFamily, fontSize = 12.sp, color = sub)
+            val left = measurer.measure("Tuesday", style).size.width + 10.dp.toPx(); val w = size.width - left
             // Clock from 9 PM to 1 PM (16 h).
             fun x(h: Float) = left + (h - 21f) / 16f * w
             val rowH = 16.dp.toPx()
             val rows = listOf(28.dp.toPx() to (24f + 1f to 24f + 8f), 62.dp.toPx() to (24f + 3f to 24f + 10f))
-            val style = TextStyle(fontSize = 11.sp, color = sub)
             rows.forEachIndexed { i, (y, span) ->
                 drawText(measurer, if (i == 0) "Monday" else "Tuesday", topLeft = Offset(0f, y), style = style)
                 drawRoundRect(cs.surfaceContainerHighest, Offset(left, y), Size(w, rowH), CornerRadius(rowH / 2))
@@ -539,7 +555,7 @@ private fun RegularityPicture(color: Color) {
             listOf(25f to 27f, 32f to 34f).forEach { (a, b) ->
                 drawRect(miss.copy(alpha = .22f), Offset(x(a), 22.dp.toPx()), Size(x(b) - x(a), 62.dp.toPx()))
             }
-            listOf(21f to "9 PM", 25f to "1 AM", 29f to "5 AM", 33f to "9 AM", 37f to "1 PM").forEach { (hh, t) ->
+            listOf(21f to "9 PM", 26f to "2 AM", 31f to "7 AM", 37f to "1 PM").forEach { (hh, t) ->
                 val tm = measurer.measure(t, style)
                 drawText(tm, topLeft = Offset((x(hh) - tm.size.width / 2).coerceIn(left, size.width - tm.size.width), size.height - tm.size.height))
             }
@@ -556,19 +572,25 @@ private fun RegularityPicture(color: Color) {
     }
 }
 
-/** A stacked bar showing how a score is weighted. */
+/** A stacked bar showing how a score is weighted, with each part named under it. */
 @Composable
 private fun MixPicture(parts: List<Pair<Float, String>>, colors: List<Color>) {
-    val measurer = rememberTextMeasurer()
-    val fg = MaterialTheme.colorScheme.onSurface
-    Canvas(Modifier.fillMaxWidth().height(48.dp)) {
-        var x = 0f; val gap = 3.dp.toPx(); val barH = 18.dp.toPx()
-        parts.forEachIndexed { i, (f, label) ->
-            val w = size.width * f - gap
-            drawRoundRect(colors[i], Offset(x, 0f), Size(w, barH), CornerRadius(barH / 2))
-            val tm = measurer.measure(label, TextStyle(fontSize = 11.sp, color = fg))
-            drawText(tm, topLeft = Offset(x + (w - tm.size.width).coerceAtLeast(0f) / 2, barH + 8.dp.toPx()))
-            x += w + gap
+    Column {
+        Canvas(Modifier.fillMaxWidth().height(18.dp)) {
+            var x = 0f; val gap = 3.dp.toPx()
+            parts.forEachIndexed { i, (f, _) ->
+                val w = size.width * f - gap
+                drawRoundRect(colors[i], Offset(x, 0f), Size(w, size.height), CornerRadius(size.height / 2))
+                x += w + gap
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        parts.forEachIndexed { i, (_, label) ->
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
+                LegendSwatch(KeyKind.Bar, colors[i])
+                Spacer(Modifier.width(8.dp))
+                Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
@@ -577,8 +599,9 @@ private fun MixPicture(parts: List<Pair<Float, String>>, colors: List<Color>) {
 @Composable
 private fun BandPicture(color: Color, sub: Color) {
     val measurer = rememberTextMeasurer()
-    Canvas(Modifier.fillMaxWidth().height(110.dp)) {
-        val bandTop = 30.dp.toPx(); val bandBot = 70.dp.toPx()
+    val line = lineHeightOf(12.sp)
+    Canvas(Modifier.fillMaxWidth().height(68.dp + line * 2).semantics { contentDescription = "Readings inside a shaded band, one above it" }) {
+        val bandTop = line.toPx() + 16.dp.toPx(); val bandBot = bandTop + 40.dp.toPx()
         drawRoundRect(color.copy(alpha = .14f), Offset(0f, bandTop), Size(size.width, bandBot - bandTop), CornerRadius(8.dp.toPx()))
         val ys = listOf(.55f, .4f, .62f, .48f, .35f, .58f, .5f, -.35f, .45f)
         ys.forEachIndexed { i, f ->
@@ -587,11 +610,11 @@ private fun BandPicture(color: Color, sub: Color) {
             val out = f < 0
             drawCircle(if (out) color else color.copy(alpha = .6f), (if (out) 6 else 4).dp.toPx(), Offset(cx, cy))
             if (out) {
-                val tm = measurer.measure("Outside: unusual for you", TextStyle(fontSize = 11.sp, color = color, fontWeight = FontWeight.SemiBold))
+                val tm = measurer.measure("Outside: unusual for you", TextStyle(fontFamily = AppFontFamily, fontSize = 12.sp, color = color, fontWeight = FontWeight.SemiBold))
                 drawText(tm, topLeft = Offset((cx - tm.size.width / 2).coerceIn(0f, size.width - tm.size.width), (cy - 22.dp.toPx()).coerceAtLeast(0f)))
             }
         }
-        val tm = measurer.measure("Inside the band: a normal day for you", TextStyle(fontSize = 11.sp, color = sub))
+        val tm = measurer.measure("Inside the band: a normal day for you", TextStyle(fontFamily = AppFontFamily, fontSize = 12.sp, color = sub))
         drawText(tm, topLeft = Offset(0f, size.height - tm.size.height))
     }
 }
@@ -600,11 +623,12 @@ private fun BandPicture(color: Color, sub: Color) {
 @Composable
 private fun MidpointPicture(color: Color, sub: Color) {
     val measurer = rememberTextMeasurer()
-    Canvas(Modifier.fillMaxWidth().height(96.dp)) {
-        val left = 60.dp.toPx(); val w = size.width - left
+    val line = lineHeightOf(12.sp)
+    Canvas(Modifier.fillMaxWidth().height(80.dp + line).semantics { contentDescription = "A weekday night and a later weekend night, with their midpoints marked" }) {
+        val style = TextStyle(fontFamily = AppFontFamily, fontSize = 12.sp, color = sub)
+        val left = measurer.measure("Weekend", style).size.width + 10.dp.toPx(); val w = size.width - left
         fun x(h: Float) = left + (h - 22f) / 14f * w
         val rowH = 14.dp.toPx()
-        val style = TextStyle(fontSize = 11.sp, color = sub)
         listOf(Triple(10.dp.toPx(), "Weekday", 24f + 0f to 24f + 7f), Triple(44.dp.toPx(), "Weekend", 24f + 2f to 24f + 10f)).forEach { (y, name, span) ->
             drawText(measurer, name, topLeft = Offset(0f, y), style = style)
             drawRoundRect(color.copy(alpha = .35f), Offset(x(span.first), y), Size(x(span.second) - x(span.first), rowH), CornerRadius(rowH / 2))
@@ -620,9 +644,9 @@ private fun MidpointPicture(color: Color, sub: Color) {
 /** Overnight heart rate: an early, deep low versus a late, shallow one. */
 @Composable
 private fun DipPicture(color: Color, sub: Color) {
-    val measurer = rememberTextMeasurer()
-    Canvas(Modifier.fillMaxWidth().height(110.dp)) {
-        val h = size.height - 22.dp.toPx()
+    Column {
+    Canvas(Modifier.fillMaxWidth().height(90.dp).semantics { contentDescription = "Two nights of heart rate: one with an early, deep low and one with a late, shallow low" }) {
+        val h = size.height
         fun curve(lowAt: Float, depth: Float) = Path().apply {
             moveTo(0f, h * .2f)
             cubicTo(size.width * lowAt * .5f, h * .2f, size.width * lowAt * .7f, h * depth, size.width * lowAt, h * depth)
@@ -630,8 +654,10 @@ private fun DipPicture(color: Color, sub: Color) {
         }
         drawPath(curve(.35f, .9f), color, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round))
         drawPath(curve(.8f, .6f), sub.copy(alpha = .6f), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))))
-        drawText(measurer, "Early, deep low: well recovered", topLeft = Offset(size.width * .05f, h * .9f - 4.dp.toPx()), style = TextStyle(fontSize = 11.sp, color = color, fontWeight = FontWeight.SemiBold))
-        drawText(measurer, "Late, shallow (dashed): alcohol or a late meal?", topLeft = Offset(0f, size.height - 16.dp.toPx()), style = TextStyle(fontSize = 11.sp, color = sub))
+    }
+    Spacer(Modifier.height(6.dp))
+    Text("Solid: an early, deep low, often a well recovered night", style = MaterialTheme.typography.bodySmall, color = color)
+    Text("Dashed: a late, shallow low, often after alcohol or a late meal", style = MaterialTheme.typography.bodySmall, color = sub)
     }
 }
 
