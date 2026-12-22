@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # UI tour on an emulator: install the debug APK, enter the demo, visit every main screen in light and dark (plus the
-# four tabs with large text), save screenshots, and fail on a missing screen or any crash / ANR of the app.
+# four tabs and a run with large text), save screenshots, and fail on a missing screen or any crash / ANR of the app.
 # Run from android/ with an emulator attached (see .github/workflows/ui-tour.yml). Made for a 1080x2400 Pixel 7.
 set -uo pipefail
 PKG=app.baseline.debug
@@ -118,6 +118,37 @@ pages() {
   page "$mode" settings   0 "Settings" "Settings"
 }
 
+# Scroll down until the screen contains $2, else fail. For cards further down a page.
+expect_below() {
+  local i
+  for i in 1 2 3 4 5 6 7 8; do
+    dump | grep -qE "$2" && return 0
+    swipe_up
+  done
+  fail "$1: '$2' not found further down"
+}
+
+# workout <mode> <name> <row to tap on Move, also the page's title> <what must show further down>...
+# After it, Back must return to the list where it was left, so the tapped row is on screen without scrolling.
+workout() {
+  local mode=$1 name=$2 title=$3 want
+  shift 3
+  open_tab 3
+  if ! find_and_tap "$title"; then fail "$mode $name: '$title' not found on Move"; return; fi
+  shot "$mode-$name"
+  expect_page "$mode $name" "$title"
+  for want in "$@"; do expect_below "$mode $name" "$want"; done
+  to_end
+  shot "$mode-$name-end" 1
+  adb shell input keyevent KEYCODE_BACK; sleep 2
+  expect "$mode $name, back on Move" "text=\"$title\""
+  dump | grep -q 'content-desc="Back"' && fail "$mode $name: Back did not close the page"
+}
+
+HEART='content-desc="Heart rate during the workout'
+run_page() { workout "$1" run "Running" "$HEART" 'text="Time in each zone"' 'text="Splits"'; }
+strength_page() { workout "$1" strength "Strength training" "$HEART" 'text="Time in each zone"'; }
+
 # Let the freshly booted system settle so the launcher doesn't ANR over the app.
 adb shell input keyevent KEYCODE_HOME; sleep 45; clear_dialogs
 adb shell cmd uimode night no
@@ -134,11 +165,11 @@ if ! dump | grep -q 'content-desc="Settings"'; then
   exit 1
 fi
 
-adb shell cmd uimode night no;  sleep 3; tabs light; pages light
-adb shell cmd uimode night yes; sleep 3; tabs dark;  pages dark
+adb shell cmd uimode night no;  sleep 3; tabs light; pages light; run_page light; strength_page light
+adb shell cmd uimode night yes; sleep 3; tabs dark;  pages dark;  run_page dark;  strength_page dark
 adb shell cmd uimode night no
 adb shell settings put system font_scale 1.3; sleep 3
-tabs font130
+tabs font130; run_page font130
 adb shell settings put system font_scale 1.0
 
 adb logcat -d > "$OUT/logcat.txt"
