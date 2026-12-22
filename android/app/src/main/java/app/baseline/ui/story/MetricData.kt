@@ -247,7 +247,7 @@ fun takeaway(m: Model, metric: Metric, sp: Spec): String {
             val s = i.sleep
             buildString {
                 append("You're averaging ${s.avg7Min?.let { InsightEngine.fmtDuration(it.roundToInt()) } ?: "—"} a night this week against a need of ${InsightEngine.fmtDuration(s.needMin)}")
-                append(if (s.debt7Min >= 60) ", ${InsightEngine.fmtDuration(s.debt7Min)} short in total." else " — no meaningful debt.")
+                append(if (s.debt7Min >= 60) ", ${InsightEngine.fmtDuration(s.debt7Min)} short in total." else ", with no meaningful debt.")
                 s.suggestedBedtime?.let { append(" Bed by ${InsightEngine.fmtTime(it)} tonight gets you a full night.") }
                 if (adv.need.estimated && abs(adv.need.needMin - s.needMin) >= 15)
                     append(" Your free-day sleep suggests your need is closer to ${InsightEngine.fmtDuration(adv.need.needMin)}.")
@@ -269,8 +269,8 @@ fun takeaway(m: Model, metric: Metric, sp: Spec): String {
         }
         Metric.Active -> {
             val a = i.activity
-            if (a.activeWeek >= a.activeGoal) "You've done ${a.activeWeek} active minutes in the last 7 days — target met. Up to 300 still adds benefit."
-            else "${a.activeWeek} of ${a.activeGoal} minutes in the last 7 days. ${a.activeGoal - a.activeWeek} more — about ${(a.activeGoal - a.activeWeek + 29) / 30} brisk 30-minute walks — gets you there."
+            if (a.activeWeek >= a.activeGoal) "You've done ${a.activeWeek} active minutes in the last 7 days: target met." + (if (a.activeWeek < 300) " Up to 300 still adds benefit." else "")
+            else "${a.activeWeek} of ${a.activeGoal} minutes in the last 7 days. ${a.activeGoal - a.activeWeek} more gets you there, about ${((a.activeGoal - a.activeWeek + 29) / 30).let { if (it == 1) "one brisk 30 minute walk" else "$it brisk 30 minute walks" }}."
         }
         Metric.Steps -> {
             val a = i.activity
@@ -323,7 +323,7 @@ fun takeaway(m: Model, metric: Metric, sp: Spec): String {
                 append(".")
                 t.cv7?.let { cv -> append(" Day-to-day swings are ${"%.1f".format(cv)}%" + (t.typicalCv?.let { ", against a usual ${"%.1f".format(it)}%." } ?: ".")) }
                 append(when {
-                    t.fatigueNote -> " Swings are rising while the weekly average falls — often an early sign of fatigue. A few easier days and good sleep usually turn it around."
+                    t.fatigueNote -> " Swings are rising while the weekly average falls. That's often an early sign of fatigue. A few easier days and good sleep usually turn it around."
                     t.level == Level.Fair -> " The weekly average is below your range; go lighter for a few days."
                     else -> " That's a steady picture."
                 })
@@ -358,7 +358,7 @@ fun takeaway(m: Model, metric: Metric, sp: Spec): String {
             listOfNotNull(
                 t.midpointMin?.let { "The middle of your night is around ${clockText(it)}." },
                 t.socialJetLagMin?.let { sjl ->
-                    if (abs(sjl) < 30) "Free days and work days line up within half an hour — easy on your body clock."
+                    if (abs(sjl) < 30) "Free days and work days line up within half an hour. That's easy on your body clock."
                     else "On free days it shifts ${spanText(sjl)} ${if (sjl > 0) "later" else "earlier"} than on work days." +
                         if (abs(sjl) >= 60) " Keeping weekend wake-up within an hour of weekdays helps." else ""
                 } ?: "Social jet lag needs at least 4 free-day and 8 work-day nights in the last four weeks.",
@@ -369,7 +369,7 @@ fun takeaway(m: Model, metric: Metric, sp: Spec): String {
             val z = adv.zones
             if (z.totalMin == 0) "No workouts with heart-rate zones in the last 7 days."
             else "Last 7 days: ${z.lowMin} min low, ${z.thresholdMin} min threshold and ${z.highMin} min high across ${z.workouts} workout${if (z.workouts == 1) "" else "s"}" +
-                (z.lowShare?.let { " — ${(it * 100).roundToInt()}% easy." } ?: ".") +
+                (z.lowShare?.let { ", ${(it * 100).roundToInt()}% easy." } ?: ".") +
                 " Plenty of easy time is the backbone; there's no exact split to hit."
         }
         Metric.Movement -> i.movementRange?.let { "${it.text}. ${it.reason}" } ?: "Not enough data for a suggestion yet."
@@ -381,9 +381,9 @@ fun takeaway(m: Model, metric: Metric, sp: Spec): String {
                 append(".")
                 val good = sp.higherIsBetter?.let { hi -> prev != null && ((last7 > prev) == hi) && abs(last7 - prev) / prev > .03 }
                 when (metric) {
-                    Metric.Hrv -> append(if (good == true) " Recovery is trending well." else if (i.hrv.level == Level.Fair || i.hrv.level == Level.Low) " Go lighter on intensity and protect sleep for a few days." else " You're within your normal range.")
-                    Metric.RestingHr -> append(if (i.rhr.level == Level.Low || i.rhr.level == Level.Fair) " It's elevated — think sleep, stress, alcohol or an oncoming bug." else " Nothing unusual.")
-                    Metric.Breathing -> append(if (i.illnessFlag) " Several overnight signals are off — your body may be fighting something. Rest if you can." else " Stable, as it should be.")
+                    Metric.Hrv -> append(if (good == true) " Recovery is trending well." else if (i.hrv.level == Level.Fair || i.hrv.level == Level.Low) " Go lighter on intensity and protect sleep for a few days." else "")
+                    Metric.RestingHr -> append(if (i.rhr.level == Level.Low || i.rhr.level == Level.Fair) " Short sleep, stress, alcohol or an oncoming cold can all raise it." else "")
+                    Metric.Breathing -> append(if (i.illnessFlag) " Several overnight signals are off. Your body may be fighting something. Rest if you can." else "")
                     else -> {}
                 }
             }

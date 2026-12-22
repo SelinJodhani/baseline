@@ -161,7 +161,7 @@ class OvernightSignals(private val byDate: Map<LocalDate, Day>) {
         val active = nights >= AdvancedRules.SIG_NIGHTS
         val hard = active && latest != null && hardDay(latest.date.minusDays(1))
         val message = when {
-            active -> "Several of your overnight signals are off — your body may be fighting something. Rest if you can." +
+            active -> "Several of your overnight signals are off. Your body may be fighting something. Rest if you can." +
                 if (hard) " Yesterday's hard session may explain some of it." else ""
             latest != null && nights == 1 ->
                 "${latest.votes} of ${latest.checked.size} signals were off last night. One night is usually noise; Baseline will say if it holds a second night."

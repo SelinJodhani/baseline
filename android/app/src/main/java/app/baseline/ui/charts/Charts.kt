@@ -32,6 +32,8 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -235,13 +237,10 @@ fun TrendChart(
     height: Dp = 220.dp,
     /** Colour of the trend line and its fill (e.g. green when heading the right way); defaults to [color]. */
     trendColor: Color? = null,
-    /** Bevel-style: a personal normal range per point (rolling), drawn as a moving band behind hollow dots. */
+    /** Your normal range at each point, drawn as a band behind one straight line. */
     rollingBand: List<ClosedFloatingPointRange<Double>?>? = null,
-    /** Per-point dot colours (e.g. green above your normal, orange below); defaults to [color]. */
-    dotColors: List<Color>? = null,
-    /** A dotted reference line with a pill label, e.g. the period average. */
-    avgValue: Double? = null,
-    avgLabel: String? = null,
+    /** A dot on the points that deserve one (outside your normal); null points get none. Only with [rollingBand]. */
+    dotColors: List<Color?>? = null,
     onSelect: (Int?) -> Unit = {},
 ) {
     val tc = trendColor ?: color
@@ -303,7 +302,7 @@ fun TrendChart(
         val left = 40.dp.toPx(); val bottom = (if (multiLine) 34 else 22).dp.toPx(); val top = 8.dp.toPx()
         val h = size.height - bottom - top
         val data = values.filterNotNull() + (average?.filterNotNull() ?: emptyList()) +
-            (rollingBand?.filterNotNull()?.flatMap { listOf(it.start, it.endInclusive) } ?: emptyList()) + listOfNotNull(avgValue)
+            (rollingBand?.filterNotNull()?.flatMap { listOf(it.start, it.endInclusive) } ?: emptyList())
         val (lo, hi) = chartRange(data, band, goal, zones, zeroBased)
         fun y(v: Double) = (top + h - ((v - lo) / (hi - lo) * h)).toFloat()
 
@@ -360,48 +359,36 @@ fun TrendChart(
             }
         }
         if (rollingBand != null) {
-            // Bevel-style: your normal as a band that moves with your history, readings as hollow dots on a thin line.
+            // Your normal as a band (flat, or moving with your history) behind one straight line.
             val upper = rollingBand.mapIndexedNotNull { i, b -> b?.let { Offset(x(i), y(it.endInclusive)) } }
             val lower = rollingBand.mapIndexedNotNull { i, b -> b?.let { Offset(x(i), y(it.start)) } }
-            if (upper.size > 1) {
+            val flat = rollingBand.firstOrNull()?.takeIf { f -> rollingBand.all { it == f } }
+            if (flat != null) {
+                val t = y(flat.endInclusive)
+                drawRoundRect(color.copy(alpha = .16f), Offset(left, t), Size(plotRight - left, (y(flat.start) - t).coerceAtLeast(4.dp.toPx())), CornerRadius(10.dp.toPx()))
+            } else if (upper.size > 1) {
                 val path = smoothPath(upper).apply {
                     val rev = lower.asReversed()
                     lineTo(rev[0].x, rev[0].y)
                     for (k in 1 until rev.size) { val p0 = rev[k - 1]; val p1 = rev[k]; val cx = (p0.x + p1.x) / 2; cubicTo(cx, p0.y, cx, p1.y, p1.x, p1.y) }
                     close()
                 }
-                drawPath(path, color.copy(alpha = .15f))
-            }
-            avgValue?.let { a ->
-                val ay = y(a)
-                drawLine(color.copy(alpha = .85f), Offset(left, ay), Offset(plotRight, ay), 1.2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 3.dp.toPx())))
+                drawPath(path, color.copy(alpha = .16f))
             }
             clipRevealRect(left, p) {
                 runs(values).forEach { run ->
                     if (run.size > 1) {
                         val path = Path().apply { run.forEachIndexed { k, (i, v) -> if (k == 0) moveTo(x(i), y(v)) else lineTo(x(i), y(v)) } }
-                        drawPath(path, color.copy(alpha = .9f), style = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-                    }
+                        drawPath(path, color, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    } else run.firstOrNull()?.let { (i, v) -> drawCircle(color, 2.5.dp.toPx(), Offset(x(i), y(v))) } // a lone reading between gaps
                 }
-                val r = (if (n > 40) 2.4 else 3.0).dp.toPx()
                 val lastI = values.indices.lastOrNull { values[it] != null }
                 values.forEachIndexed { i, v ->
                     if (v == null) return@forEachIndexed
-                    val c = dotColors?.getOrNull(i) ?: color
-                    val o = Offset(x(i), y(v))
-                    if (i == lastI) { drawCircle(c.copy(alpha = .25f), r * 2.4f, o); drawCircle(c, r * 1.5f, o) }
-                    else { drawCircle(pillBg, r, o); drawCircle(c, r, o, style = Stroke(1.6.dp.toPx())) }
+                    val c = dotColors?.getOrNull(i)
+                    if (i == lastI) drawCircle(c ?: color, 6.dp.toPx(), Offset(x(i), y(v)))
+                    else if (c != null) drawCircle(c, 4.dp.toPx(), Offset(x(i), y(v)))
                 }
-            }
-            avgValue?.let { a ->
-                val t = avgLabel ?: "Avg ${labels.format(a)}"
-                val tm = measurer.measure(t, labelStyle.copy(color = color, fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
-                val padX = 6.dp.toPx(); val padY = 2.dp.toPx()
-                val bw = tm.size.width + padX * 2; val bh = tm.size.height + padY * 2
-                val bx = left + (plotRight - left) * .38f; val by = y(a) - bh / 2
-                drawRoundRect(pillBg, Offset(bx, by), Size(bw, bh), CornerRadius(bh / 2))
-                drawRoundRect(color.copy(alpha = .45f), Offset(bx, by), Size(bw, bh), CornerRadius(bh / 2), style = Stroke(1.dp.toPx()))
-                drawText(tm, topLeft = Offset(bx + padX, by + padY))
             }
         } else if (bars) {
             val bw = ((plotRight - left) / n * .62f).coerceAtMost(28.dp.toPx())
@@ -577,104 +564,6 @@ fun StackBar(parts: List<Pair<Float, Color>>, modifier: Modifier = Modifier, hei
     }
 }
 
-/**
- * Bed→wake windows for recent nights as vertical capsules on a 6 PM → 2 PM clock, with an optional labelled
- * target bedtime line. windows = (bedMinutesFrom18h, wakeMinutesFrom18h) or null for no data. Tap a night to
- * see its times ([tooltip]).
- */
-@Composable
-fun SleepWindows(
-    windows: List<Pair<Float, Float>?>,
-    dayLabels: List<String>,
-    color: Color,
-    modifier: Modifier = Modifier,
-    targetBed: Float? = null,
-    targetLabel: String? = null,
-    tooltip: ((Int) -> String)? = null,
-) {
-    val measurer = rememberTextMeasurer()
-    val cs = MaterialTheme.colorScheme
-    val labelColor = cs.onSurfaceVariant
-    val grid = cs.outlineVariant.copy(alpha = .5f)
-    val tipBg = cs.inverseSurface; val tipFg = cs.inverseOnSurface; val pillBg = cs.surfaceContainerLow
-    val p = rememberGrow(windows.hashCode())
-    var sel by remember(windows.size) { mutableStateOf<Int?>(null) }
-    val n = windows.size
-    Canvas(
-        modifier.fillMaxWidth().height(210.dp).pointerInput(n) {
-            val left = 44.dp.toPx()
-            detectTapGestures { o ->
-                if (n == 0) return@detectTapGestures
-                val i = ((o.x - left) / ((size.width - left) / n)).toInt().coerceIn(0, n - 1)
-                sel = if (sel == i || windows[i] == null) null else i
-            }
-        },
-    ) {
-        val vals = windows.filterNotNull()
-        if (vals.isEmpty()) return@Canvas
-        val multi = dayLabels.any { '\n' in it }
-        val labelStrip = if (targetBed != null && targetLabel != null) 28.dp.toPx() else 0f
-        val left = 44.dp.toPx(); val bottom = (if (multi) 34 else 20).dp.toPx(); val top = 4.dp.toPx() + labelStrip
-        val lo = (min(vals.minOf { it.first }, targetBed ?: Float.MAX_VALUE) - 30).coerceAtLeast(0f).let { (it / 60).toInt() * 60f }
-        val hi = (vals.maxOf { it.second } + 30).let { ((it / 60).toInt() + 1) * 60f }
-        val h = size.height - bottom - top
-        fun y(m: Float) = top + (m - lo) / (hi - lo) * h
-        val style = TextStyle(fontFamily = AppFontFamily, fontSize =12.sp, color = labelColor)
-        val step = if (hi - lo > 720) 180f else 120f
-        var m = (kotlin.math.ceil(lo / step) * step)
-        while (m <= hi) {
-            drawLine(grid, Offset(left, y(m)), Offset(size.width, y(m)), 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 8f)))
-            val hour = ((18 + (m / 60).toInt()) % 24)
-            val t = "%d %s".format(if (hour % 12 == 0) 12 else hour % 12, if (hour < 12) "AM" else "PM")
-            val tm = measurer.measure(t, style)
-            drawText(tm, topLeft = Offset(left - tm.size.width - 6.dp.toPx(), y(m) - tm.size.height / 2))
-            m += step
-        }
-        val slot = (size.width - left) / n
-        val bw = (slot * .5f).coerceAtMost(18.dp.toPx())
-        windows.forEachIndexed { i, w ->
-            val cx = left + slot * i + slot / 2
-            if (w != null) {
-                val mid = (w.first + w.second) / 2
-                val a = mid - (mid - w.first) * p; val b = mid + (w.second - mid) * p
-                val c = if (sel == null || sel == i) color else color.copy(alpha = .3f)
-                drawRoundRect(c, Offset(cx - bw / 2, y(a)), Size(bw, y(b) - y(a)), CornerRadius(bw / 2))
-            }
-            if (i < dayLabels.size) {
-                val mm = measurer.measure(dayLabels[i], style.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center))
-                drawText(mm, topLeft = Offset(cx - mm.size.width / 2, size.height - mm.size.height))
-            }
-        }
-        targetBed?.let { tb ->
-            val ty = y(tb)
-            drawLine(color.copy(alpha = .85f), Offset(left, ty), Offset(size.width, ty), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
-            targetLabel?.let { t ->
-                val tm = measurer.measure(t, style.copy(color = color, fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
-                val padX = 6.dp.toPx(); val padY = 2.dp.toPx()
-                val bw2 = tm.size.width + padX * 2; val bh = tm.size.height + padY * 2
-                // In its own strip above the plot (it used to sit on top of the bars), tied to the line by a short tick.
-                val by = (labelStrip - bh) / 2
-                drawRoundRect(pillBg, Offset(size.width - bw2, by), Size(bw2, bh), CornerRadius(bh / 2))
-                drawRoundRect(color.copy(alpha = .45f), Offset(size.width - bw2, by), Size(bw2, bh), CornerRadius(bh / 2), style = Stroke(1.dp.toPx()))
-                drawText(tm, topLeft = Offset(size.width - bw2 + padX, by + padY))
-                drawLine(color.copy(alpha = .6f), Offset(size.width - bw2 / 2, by + bh), Offset(size.width - bw2 / 2, ty), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 4f)))
-            }
-        }
-        sel?.let { i ->
-            val w = windows.getOrNull(i) ?: return@let
-            val text = tooltip?.invoke(i) ?: return@let
-            val tm = measurer.measure(text, TextStyle(fontFamily = AppFontFamily, fontSize =13.sp, color = tipFg, lineHeight = 18.sp))
-            val padX = 10.dp.toPx(); val padY = 6.dp.toPx()
-            val bw2 = tm.size.width + padX * 2; val bh = tm.size.height + padY * 2
-            val cx = left + slot * i + slot / 2
-            val bx = (cx - bw2 / 2).coerceIn(0f, size.width - bw2)
-            val by = if (y(w.first) - bh - 8.dp.toPx() >= 0) y(w.first) - bh - 8.dp.toPx() else (y(w.second) + 8.dp.toPx()).coerceAtMost(size.height - bottom - bh)
-            drawRoundRect(tipBg, Offset(bx, by), Size(bw2, bh), CornerRadius(10.dp.toPx()))
-            drawText(tm, topLeft = Offset(bx + padX, by + padY))
-        }
-    }
-}
-
 /** Intraday min–max band with average line. rows = [epoch, min, avg, max]; x spans [from, to]. */
 @Composable
 fun IntradayChart(
@@ -688,7 +577,9 @@ fun IntradayChart(
     val measurer = rememberTextMeasurer()
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
     val p = rememberGrow(rows.size)
-    Canvas(modifier.fillMaxWidth().height(140.dp)) {
+    val shown = rows.filter { it.size >= 4 && it[0] >= from && it[0] < to }
+    val summary = if (shown.isEmpty()) "No readings" else "By the hour, from ${"%.0f".format(shown.minOf { it[1] })} to ${"%.0f".format(shown.maxOf { it[3] })}"
+    Canvas(modifier.fillMaxWidth().height(140.dp).semantics { contentDescription = summary }) {
         val data = rows.filter { it.size >= 4 && it[0] >= from && it[0] < to }
         if (data.isEmpty()) return@Canvas
         val bottom = 20.dp.toPx(); val left = 30.dp.toPx()
