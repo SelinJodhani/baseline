@@ -161,6 +161,16 @@ class WorkoutStoryTest {
         assertEquals("1:02:03", SeriesMath.clock(3723))
     }
 
+    @Test fun `thinning averages each stretch and keeps few points as they are`() {
+        val points = List(600) { SeriesPoint(it * 4, if (it % 2 == 0) 100.0 else 110.0) }
+        val thin = SeriesMath.thin(points, 16)
+        assertEquals(150, thin.size)
+        assertTrue(thin.all { it.value == 105.0 })
+        assertTrue(thin.zipWithNext().all { (a, b) -> a.sec < b.sec })
+        assertEquals(points.take(2), SeriesMath.thin(points.take(2), 16))
+        assertEquals(points, SeriesMath.thin(points, 1))
+    }
+
     @Test fun `pace ticks fall on round paces`() = assertEquals(listOf(330.0, 360.0, 390.0), SeriesMath.paceTicks(310.0, 405.0))
 
     @Test fun `range keeps a least height and trims outliers`() {

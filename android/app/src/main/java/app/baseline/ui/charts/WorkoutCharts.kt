@@ -39,6 +39,25 @@ import kotlin.math.abs
 
 private val plotHeight = 170.dp
 
+/** More points than this are finer than the line is wide: it turns scratchy and costs drawing time. */
+private const val DRAWN_POINTS = 160
+
+/** Keeps what was built for one canvas size, so the opening animation doesn't rebuild long paths on every frame. */
+private class SizeMemo<T : Any> {
+    private var key: Any? = null
+    private var value: T? = null
+    fun get(key: Any, build: () -> T): T {
+        value?.let { if (this.key == key) return it }
+        return build().also { value = it; this.key = key }
+    }
+}
+
+private class RouteShape(val path: Path, val start: Offset, val end: Offset)
+private class RunShape(val line: Path?, val fill: Path?, val dot: Offset)
+
+private fun lineThrough(points: List<Offset>) =
+    Path().apply { points.forEachIndexed { i, o -> if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) } }
+
 /** The full height of a [SeriesChart], so a placeholder can keep its place. */
 @Composable
 internal fun seriesChartHeight(): Dp = plotHeight + lineHeightOf(12.sp) + 8.dp
@@ -51,18 +70,19 @@ internal fun seriesChartHeight(): Dp = plotHeight + lineHeightOf(12.sp) + 8.dp
 fun RouteLine(route: List<List<Double>>, color: Color, startColor: Color, description: String, modifier: Modifier = Modifier) {
     val card = MaterialTheme.colorScheme.surfaceContainerLow
     val p = rememberGrow(route.size)
+    val memo = remember(route) { SizeMemo<RouteShape>() }
     Canvas(modifier.fillMaxWidth().semantics { contentDescription = description }) {
         val pad = 12.dp.toPx()
-        if (size.width <= 2 * pad || size.height <= 2 * pad) return@Canvas
-        val points = SeriesMath.project(route, size.width - 2 * pad, size.height - 2 * pad).map { (x, y) -> Offset(x + pad, y + pad) }
-        if (points.size < 2) return@Canvas
-        val path = Path().apply { points.forEachIndexed { i, o -> if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) } }
-        clipReveal(p) { drawPath(path, color, style = Stroke(4.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)) }
-        val end = points.last()
-        drawCircle(card, 8.dp.toPx(), end)
-        drawCircle(color, 5.dp.toPx(), end, style = Stroke(3.dp.toPx()))
-        drawCircle(card, 10.dp.toPx(), points.first())
-        drawCircle(startColor, 7.dp.toPx(), points.first())
+        if (route.size < 2 || size.width <= 2 * pad || size.height <= 2 * pad) return@Canvas
+        val shape = memo.get(size) {
+            val points = SeriesMath.project(route, size.width - 2 * pad, size.height - 2 * pad).map { (x, y) -> Offset(x + pad, y + pad) }
+            RouteShape(lineThrough(points), points.firstOrNull() ?: Offset.Zero, points.lastOrNull() ?: Offset.Zero)
+        }
+        clipReveal(p) { drawPath(shape.path, color, style = Stroke(4.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)) }
+        drawCircle(card, 8.dp.toPx(), shape.end)
+        drawCircle(color, 5.dp.toPx(), shape.end, style = Stroke(3.dp.toPx()))
+        drawCircle(card, 10.dp.toPx(), shape.start)
+        drawCircle(startColor, 7.dp.toPx(), shape.start)
     }
 }
 
@@ -72,20 +92,25 @@ fun RouteLine(route: List<List<Double>>, color: Color, startColor: Color, descri
  */
 @Composable
 fun SeriesChart(
-    points: List<SeriesPoint>, spanSec: Int, color: Color, description: String,
+    readings: List<SeriesPoint>, spanSec: Int, color: Color, description: String,
     axis: (Double) -> String, readout: (Double) -> String, modifier: Modifier = Modifier,
     stops: List<Pair<Double, Color>> = emptyList(), flip: Boolean = false, trim: Boolean = false, leastRange: Double = 10.0,
-    ticks: (Double, Double) -> List<Double> = { from, to -> niceTicks(from, to, 3) },
+    ticks: (Double, Double) -> List<Double> = { from, to -> niceTicks(from, to, 5) },
 ) {
-    if (points.isEmpty()) return
+    if (readings.isEmpty()) return
     val measurer = rememberTextMeasurer()
     val cs = MaterialTheme.colorScheme
     val style = chartText()
     val tip = chartText(13.sp).copy(color = cs.inverseOnSurface)
     val grid = cs.outlineVariant.copy(alpha = .5f)
+    val runs = remember(readings, spanSec) {
+        val every = (spanSec + DRAWN_POINTS - 1) / DRAWN_POINTS
+        SeriesMath.runs(readings).map { SeriesMath.thin(it, every) }
+    }
+    val points = remember(runs) { runs.flatten() }
     val p = rememberGrow(points)
-    val runs = remember(points) { SeriesMath.runs(points) }
     val range = remember(points, trim, leastRange) { SeriesMath.range(points, leastRange, trim) }
+    val memo = remember(runs, range, flip) { SizeMemo<List<RunShape>>() }
     val (lo, hi) = range
     val names = ticks(lo, hi).map { v -> v to measurer.measure(axis(v), style) }
     val labelWidth = names.maxOfOrNull { it.second.size.width } ?: 0
@@ -138,15 +163,23 @@ fun SeriesChart(
                 startY = y(high), endY = y(low),
             )
         }
+        val shapes = memo.get(Triple(size, left, span)) {
+            runs.map { run ->
+                val dots = run.map { Offset(x(it.sec), y(it.value)) }
+                if (dots.size == 1) RunShape(null, null, dots[0]) else RunShape(
+                    lineThrough(dots),
+                    lineThrough(dots + Offset(dots.last().x, bottom) + Offset(dots.first().x, bottom)).apply { close() },
+                    dots[0],
+                )
+            }
+        }
         clipRect(0f, 0f, size.width, bottom) {
             clipReveal(p) {
-                runs.forEach { run ->
-                    val dots = run.map { Offset(x(it.sec), y(it.value)) }
-                    if (dots.size == 1) { drawCircle(brush, 1.5.dp.toPx(), dots[0]); return@forEach }
-                    val line = Path().apply { dots.forEachIndexed { i, o -> if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) } }
-                    val fill = Path().apply { addPath(line); lineTo(dots.last().x, bottom); lineTo(dots.first().x, bottom); close() }
-                    drawPath(fill, brush, alpha = .16f)
-                    drawPath(line, brush, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                shapes.forEach { s ->
+                    if (s.line == null || s.fill == null) drawCircle(brush, 1.5.dp.toPx(), s.dot) else {
+                        drawPath(s.fill, brush, alpha = .16f)
+                        drawPath(s.line, brush, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    }
                 }
             }
         }

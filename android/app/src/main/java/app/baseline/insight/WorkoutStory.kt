@@ -230,6 +230,14 @@ object SeriesMath {
         return out
     }
 
+    /** Averages the readings of each [everySec] seconds. Apply it per run, so it never reaches across a gap. */
+    fun thin(run: List<SeriesPoint>, everySec: Int): List<SeriesPoint> {
+        if (everySec <= 1 || run.size < 3) return run
+        val start = run.first().sec
+        return run.groupBy { (it.sec - start) / everySec }.values
+            .map { part -> SeriesPoint(part.map { it.sec }.average().toInt(), part.map { it.value }.average()) }
+    }
+
     /** The values a chart shows. With [trim] a few extreme ones (slowing down for a crossing) don't squeeze the rest. */
     fun range(points: List<SeriesPoint>, least: Double, trim: Boolean): Pair<Double, Double> {
         val v = points.map { it.value }.sorted()
