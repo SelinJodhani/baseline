@@ -131,7 +131,7 @@ object NightStory {
     /** How free days differ from work days, or how much bedtime moves when that isn't known yet. */
     fun drift(freeDayShiftMin: Double?, sdMin: Double?): String? = when {
         freeDayShiftMin != null && abs(freeDayShiftMin) < 30 -> "Weekends look much the same as weekdays."
-        freeDayShiftMin != null -> "You drift about ${span(abs(freeDayShiftMin).roundToInt())}${if (freeDayShiftMin > 0) "later" else "earlier"} on free days."
+        freeDayShiftMin != null -> "You drift about ${span(abs(freeDayShiftMin).roundToInt())} ${if (freeDayShiftMin > 0) "later" else "earlier"} on free days."
         sdMin != null -> "Your bedtime moves about ${sdMin.roundToInt()} min from night to night."
         else -> null
     }
