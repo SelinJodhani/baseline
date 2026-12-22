@@ -43,9 +43,12 @@ import app.baseline.ui.charts.ChartLabels
 import app.baseline.ui.charts.TrendChart
 import app.baseline.ui.common.KeyValue
 import app.baseline.ui.common.SectionCard
-import app.baseline.ui.common.StatTile
-import app.baseline.ui.common.TileRow
+import app.baseline.ui.common.CardGrid
+import app.baseline.ui.common.CompareCard
+import app.baseline.ui.charts.BandSpark
 import app.baseline.ui.theme.Brand
+import app.baseline.ui.theme.HealthColors
+import androidx.compose.ui.graphics.Color
 import app.baseline.ui.theme.Numeric
 import kotlin.math.abs
 
@@ -65,7 +68,14 @@ private enum class CompMetric(val label: String, val unit: String, val get: (InB
 
 private val partNames = mapOf("rightArm" to "Right arm", "leftArm" to "Left arm", "trunk" to "Trunk", "rightLeg" to "Right leg", "leftLeg" to "Left leg")
 
-/** "+0.4 kg", "−0.7 pts" (percent changes are percentage points), "no change". */
+/** Muscle and fat keep the colours they have on the Body page; the rest take the weight colour. */
+private fun compColor(m: CompMetric, h: HealthColors): Color = when (m) {
+    CompMetric.Muscle, CompMetric.Smi, CompMetric.Protein -> h.hrv
+    CompMetric.FatPct, CompMetric.FatKg, CompMetric.Visceral -> h.steps
+    else -> h.sleep
+}
+
+/** "+0.4 kg","−0.7 pts" (percent changes are percentage points), "no change". */
 private fun signed(d: Double, unit: String): String {
     if (abs(d) < 0.05) return "no change"
     val u = when (unit) { "" -> ""; "%" -> " pts"; else -> " $unit" }
@@ -116,25 +126,20 @@ fun BodyCompScreen(onBack: () -> Unit, onOpenSettings: () -> Unit, vm: LabsViewM
             }
             item {
                 val tiles = listOf(CompMetric.Weight, CompMetric.Muscle, CompMetric.FatPct, CompMetric.Visceral).filter { m -> scans.any { m.get(it) != null } }
-                Column {
-                    tiles.chunked(2).forEach { pair ->
-                        TileRow {
-                            pair.forEach { m ->
-                                val pts = scans.filter { m.get(it) != null }
-                                val v = pts.lastOrNull()?.let(m.get)
-                                val prev = pts.getOrNull(pts.size - 2)?.let(m.get)
-                                val d = if (v != null && prev != null) v - prev else null
-                                StatTile(
-                                    label = m.label, value = v?.let(::fmtNum) ?: "—", unit = m.unit.takeIf { it.isNotBlank() },
-                                    caption = d?.let { if (abs(it) < 0.05) "Same as previous scan" else "${signed(it, m.unit)} vs previous scan" } ?: pts.lastOrNull()?.let { LabDates.pretty(it.date) },
-                                    modifier = Modifier.weight(1f), onClick = { chart = m.name },
-                                )
-                            }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                CardGrid(tiles.map { m ->
+                    @Composable { mod: Modifier ->
+                        val pts = scans.filter { m.get(it) != null }
+                        val v = pts.last().let(m.get)
+                        val prev = pts.getOrNull(pts.size - 2)?.let(m.get)
+                        val d = if (v != null && prev != null) v - prev else null
+                        CompareCard(
+                            m.label, v?.let(::fmtNum) ?: "—", m.unit, mod, onClick = { chart = m.name },
+                            note = d?.let { if (abs(it) < 0.05) "Same as the scan before" else "${signed(it, m.unit)} since the scan before" } ?: LabDates.pretty(pts.last().date),
+                        ) {
+                            if (pts.size > 1) BandSpark(pts.map { m.get(it) }, compColor(m, h), null, "${m.label} over ${pts.size} scans", height = 36.dp)
                         }
-                        Spacer(Modifier.height(12.dp))
                     }
-                }
+                })
             }
             item {
                 val available = CompMetric.entries.filter { m -> scans.count { m.get(it) != null } >= 1 }
@@ -155,7 +160,7 @@ fun BodyCompScreen(onBack: () -> Unit, onOpenSettings: () -> Unit, vm: LabsViewM
                     val days = pts.map { it.localDate.toEpochDay() }
                     val span = (days.last() - days.first()).coerceAtLeast(1)
                     TrendChart(
-                        values = pts.map { m.get(it) }, color = MaterialTheme.colorScheme.primary,
+                        values = pts.map { m.get(it) }, color = compColor(m, h),
                         labels = ChartLabels(pts.map { LabDates.axis(it.date) }, ::fmtNum),
                         positions = if (pts.size > 1) days.map { (it - days.first()).toFloat() / span } else null,
                         tooltip = { i ->

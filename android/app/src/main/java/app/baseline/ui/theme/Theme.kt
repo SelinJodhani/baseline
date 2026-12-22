@@ -7,7 +7,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
-import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -16,49 +15,50 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import app.baseline.insight.Level
 
-// A warm, calm palette: deep forest-teal primary, mint→lime→amber→coral health ramp.
+// Used when wallpaper colours are off (or before Android 12): quiet violet greys, so the health colours carry the page.
+// In both, surfaceContainerLow is the card: white on a light page, one step above the page in the dark.
 private val Light = lightColorScheme(
-    primary = Color(0xFF156B58), onPrimary = Color.White,
-    primaryContainer = Color(0xFFA6F2D8), onPrimaryContainer = Color(0xFF002019),
-    secondary = Color(0xFF4B635B), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFCDE8DD), onSecondaryContainer = Color(0xFF07201A),
-    tertiary = Color(0xFF8A5100), onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFFFDCBC), onTertiaryContainer = Color(0xFF2C1600),
-    background = Color(0xFFF8F5F2), onBackground = Color(0xFF191C1B),
-    surface = Color(0xFFF8F5F2), onSurface = Color(0xFF191C1B),
-    surfaceVariant = Color(0xFFDDE5E0), onSurfaceVariant = Color(0xFF414945),
-    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFF3F0EC),
-    surfaceContainer = Color(0xFFEDEAE6), surfaceContainerHigh = Color(0xFFE7E4E0),
-    surfaceContainerHighest = Color(0xFFE1DEDA),
-    outline = Color(0xFF717975), outlineVariant = Color(0xFFC1C9C4),
+    primary = Color(0xFF67508F), onPrimary = Color.White,
+    primaryContainer = Color(0xFFE6DBF8), onPrimaryContainer = Color(0xFF22123C),
+    secondary = Color(0xFF635B70), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFE6DBF8), onSecondaryContainer = Color(0xFF22123C),
+    tertiary = Color(0xFF7E525F), onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFFFD9E2), onTertiaryContainer = Color(0xFF31101C),
+    background = Color(0xFFF8F7FB), onBackground = Color(0xFF1C1A20),
+    surface = Color(0xFFF8F7FB), onSurface = Color(0xFF1C1A20),
+    surfaceVariant = Color(0xFFE6E2EC), onSurfaceVariant = Color(0xFF4B4652),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color.White,
+    surfaceContainer = Color(0xFFEFECF4), surfaceContainerHigh = Color(0xFFEAE7F0),
+    surfaceContainerHighest = Color(0xFFE6E2EC),
+    outline = Color(0xFF6F6976), outlineVariant = Color(0xFFD3CDDB),
 )
 private val Dark = darkColorScheme(
-    primary = Color(0xFF8AD6BD), onPrimary = Color(0xFF00382C),
-    primaryContainer = Color(0xFF005141), onPrimaryContainer = Color(0xFFA6F2D8),
-    secondary = Color(0xFFB2CCC2), onSecondary = Color(0xFF1D352E),
-    secondaryContainer = Color(0xFF344C44), onSecondaryContainer = Color(0xFFCDE8DD),
-    tertiary = Color(0xFFFFB86C), onTertiary = Color(0xFF4A2800),
-    tertiaryContainer = Color(0xFF6A3C00), onTertiaryContainer = Color(0xFFFFDCBC),
-    background = Color(0xFF0E1211), onBackground = Color(0xFFE1E3E0),
-    surface = Color(0xFF0E1211), onSurface = Color(0xFFE1E3E0),
-    surfaceVariant = Color(0xFF404945), onSurfaceVariant = Color(0xFFC0C9C3),
-    surfaceContainerLowest = Color(0xFF090D0C), surfaceContainerLow = Color(0xFF161A19),
-    surfaceContainer = Color(0xFF1A1E1D), surfaceContainerHigh = Color(0xFF242928),
-    surfaceContainerHighest = Color(0xFF2F3432),
-    outline = Color(0xFF8A938E), outlineVariant = Color(0xFF404945),
+    primary = Color(0xFFD5BDF5), onPrimary = Color(0xFF3A2656),
+    primaryContainer = Color(0xFF514069), onPrimaryContainer = Color(0xFFEADFF5),
+    secondary = Color(0xFFCDC2DB), onSecondary = Color(0xFF342D40),
+    secondaryContainer = Color(0xFF443A4E), onSecondaryContainer = Color(0xFFEADFF5),
+    tertiary = Color(0xFFF0B8C7), onTertiary = Color(0xFF4A2531),
+    tertiaryContainer = Color(0xFF643B47), onTertiaryContainer = Color(0xFFFFD9E2),
+    background = Color(0xFF100E12), onBackground = Color(0xFFEBE4ED),
+    surface = Color(0xFF100E12), onSurface = Color(0xFFEBE4ED),
+    surfaceVariant = Color(0xFF3A343F), onSurfaceVariant = Color(0xFFCBC3CF),
+    surfaceContainerLowest = Color(0xFF0B090D), surfaceContainerLow = Color(0xFF1B181E),
+    surfaceContainer = Color(0xFF201C24), surfaceContainerHigh = Color(0xFF28232C),
+    surfaceContainerHighest = Color(0xFF2F2A34),
+    outline = Color(0xFF9D95A2), outlineVariant = Color(0xFF3A343F),
 )
+
+internal val ColorScheme.isLight: Boolean get() = surface.luminance() > .5f
 
 /**
  * Semantic health colours (green good, amber caution, red rest, indigo sleep, …), each harmonised toward the
@@ -79,17 +79,18 @@ data class HealthColors(
 private fun healthColors(scheme: ColorScheme, dark: Boolean): HealthColors {
     fun h(c: Color) = Harmonize.toward(c, scheme.primary)
     return if (dark) HealthColors(
-        great = h(Color(0xFF5EE6B4)), good = h(Color(0xFFB4E86A)), fair = h(Color(0xFFFFC46B)), low = h(Color(0xFFFF8A7A)),
+        great = h(Color(0xFF5EE6B4)), good = h(Color(0xFF93E08C)), fair = h(Color(0xFFFFC46B)), low = h(Color(0xFFFF8A7A)),
         neutral = scheme.outline,
         deep = h(Color(0xFF7C8CFF)), light = h(Color(0xFF8FC7FF)), rem = h(Color(0xFFD59CFF)), awake = h(Color(0xFFFFB38A)),
-        heart = h(Color(0xFFFF7E8B)), hrv = h(Color(0xFF6FE3C1)), steps = h(Color(0xFFFFC46B)), sleep = h(Color(0xFF9AA6FF)),
+        heart = h(Color(0xFFFF8F9A)), hrv = h(Color(0xFF6FE3C1)), steps = h(Color(0xFFFFC46B)), sleep = h(Color(0xFFA3ADFF)),
         stress = h(Color(0xFFFFA36C)), oxygen = h(Color(0xFF7FD4FF)),
     ) else HealthColors(
-        great = h(Color(0xFF14A37A)), good = h(Color(0xFF6E9E1E)), fair = h(Color(0xFFD08A00)), low = h(Color(0xFFD9483B)),
+        // Dark enough to be read as text on a white card.
+        great = h(Color(0xFF0B8266)), good = h(Color(0xFF2F7D32)), fair = h(Color(0xFFA86A00)), low = h(Color(0xFFC93A2E)),
         neutral = scheme.outline,
         deep = h(Color(0xFF4655D9)), light = h(Color(0xFF5B9EE8)), rem = h(Color(0xFFA35BD9)), awake = h(Color(0xFFE8834F)),
-        heart = h(Color(0xFFE0475A)), hrv = h(Color(0xFF0E9E7E)), steps = h(Color(0xFFD08A00)), sleep = h(Color(0xFF5865D6)),
-        stress = h(Color(0xFFE06A28)), oxygen = h(Color(0xFF1F8FCF)),
+        heart = h(Color(0xFFCF3A4E)), hrv = h(Color(0xFF0B8266)), steps = h(Color(0xFFA86A00)), sleep = h(Color(0xFF5865D6)),
+        stress = h(Color(0xFFB85416)), oxygen = h(Color(0xFF1878AE)),
     )
 }
 
@@ -98,22 +99,6 @@ val LocalHealthColors = staticCompositionLocalOf { healthColors(Light, false) }
 object Brand {
     val health: HealthColors @Composable get() = LocalHealthColors.current
 }
-
-private val base = Typography()
-private val BaselineTypography = Typography(
-    displayLarge = base.displayLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = (-1.5).sp),
-    displayMedium = base.displayMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = (-1).sp),
-    displaySmall = base.displaySmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = (-0.5).sp),
-    headlineLarge = base.headlineLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = (-0.5).sp),
-    headlineMedium = base.headlineMedium.copy(fontWeight = FontWeight.SemiBold, letterSpacing = (-0.25).sp),
-    headlineSmall = base.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
-    titleLarge = base.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-    titleMedium = base.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-    labelLarge = base.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-)
-
-/** Tabular numerals so values don't jiggle as they change. */
-val Numeric = TextStyle(fontFeatureSettings = "tnum")
 
 private val BaselineShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp), small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(20.dp),
@@ -125,7 +110,10 @@ fun BaselineTheme(mode: String = "system", dynamic: Boolean = true, content: @Co
     val dark = when (mode) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
     val ctx = LocalContext.current
     val scheme = when {
-        dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+        dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+            if (dark) dynamicDarkColorScheme(ctx)
+            // The wallpaper's lightest tone for cards, so they lift off the page as they do in the built-in palette.
+            else dynamicLightColorScheme(ctx).let { it.copy(surfaceContainerLow = it.surfaceContainerLowest) }
         dark -> Dark
         else -> Light
     }
@@ -137,7 +125,7 @@ fun BaselineTheme(mode: String = "system", dynamic: Boolean = true, content: @Co
             isAppearanceLightNavigationBars = !dark
         }
     }
-    val health = androidx.compose.runtime.remember(scheme, dark) { healthColors(scheme, dark) }
+    val health = remember(scheme, dark) { healthColors(scheme, dark) }
     CompositionLocalProvider(LocalHealthColors provides health) {
         MaterialTheme(colorScheme = scheme, typography = BaselineTypography, shapes = BaselineShapes, content = content)
     }
