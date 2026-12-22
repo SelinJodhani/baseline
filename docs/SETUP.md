@@ -150,6 +150,15 @@ Your data passes through three hops: **watch → Zepp phone app → Zepp cloud �
   - Pull-to-refresh does the same thing when the last check is more than 10 minutes old.
 - If a sync finds nothing new, the card tells you so. That almost always means the watch hasn't synced to the Zepp app yet.
 
+### Workout pages
+
+Tap a workout on **Move** to open its page: the route, heart rate, pace and elevation over time, time in each zone, and splits. The page needs bridge 0.8 or later; with an older bridge it still opens, without the graphs.
+
+The bridge exports one workout at a time, when you open it (`GET /api/v1/workout?id=…`). It looks in the main library first, then in `BASELINE_EXTRA_LIBRARIES`. Routes are treated as private:
+- The bridge never logs workout ids, queries or coordinates.
+- The app draws the route as a plain line. It loads no map tiles and contacts no map service.
+- The phone keeps the last 20 workouts you opened in the app's private cache. They're deleted when you switch server, sign out or enter the demo, and they're never part of the data export or the AI brief.
+
 ### Google Health and other apps (Health Connect)
 
 **Settings → Health Connect → Write Zepp data to Health Connect** copies Zepp's readings into Health Connect exactly as recorded: per-minute heart rate, HRV (RMSSD) and SpO₂, each night with its stages, resting heart rate, breathing rate, daily steps, distance and active calories, workouts and weigh-ins. It needs bridge 0.6 or later.
@@ -218,6 +227,7 @@ Never press **Disconnect** in the desktop app: it revokes the login at Zepp for 
 | Today's data seems stale | Open the Zepp app so the watch syncs, then tap **Sync now** on Today, or pull down to refresh. |
 | "Cloud sync is turned off on this bridge" | Remove `BASELINE_ALLOW_SYNC=0` from the bridge's environment. |
 | "This bridge is too old for cloud sync" | Update the bridge (step 7). |
+| A workout page says the bridge needs an update | Update the bridge to 0.8 or later (step 7), then pull down on Move to refresh. |
 
 ## Privacy
 

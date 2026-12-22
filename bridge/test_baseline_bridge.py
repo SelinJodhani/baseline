@@ -358,11 +358,189 @@ class SamplesTest(unittest.TestCase):
                 b.parse_window(q, 10000000)
 
 
+def _iso(sec):
+    import datetime as dt
+    return dt.datetime.fromtimestamp(T0 + sec, dt.timezone.utc).isoformat()
+
+
+def _fake_workout(seconds=3000, wid="1767312000", **extra):
+    """An export row like zeppbridge's: one sample a second, everything optional left null."""
+    return {"workout_id": wid, "effective_type": "running", "start_time": _iso(0), "end_time": _iso(seconds),
+            "hr_zones": [], "pauses": [], "splits": [], "laps": [], "route": [],
+            "samples": [{"timestamp": _iso(i), "heart_rate": 140, "pace": None, "speed": None, "altitude_m": None,
+                         "distance_m": None} for i in range(seconds + 1)], **extra}
+
+
+def _track(seconds, speed, stop=None):
+    """Fixes every second heading north from 0.5, 0.5 at `speed` m/s, standing still inside `stop`."""
+    import math
+    rows, d = [], 0.0
+    for i in range(seconds + 1):
+        rows.append({"timestamp": _iso(i), "latitude": 0.5 + math.degrees(d / b.EARTH_RADIUS_M), "longitude": 0.5, "altitude_m": 10.0 + i / 100})
+        if not (stop and stop[0] <= i < stop[1]):
+            d += speed
+    return rows
+
+
+class WorkoutTest(unittest.TestCase):
+    def test_no_optional_series(self):
+        doc = b.build_workout(_fake_workout())
+        self.assertEqual((doc["schema"], doc["id"], doc["start"], doc["end"]), ("baseline.workout.v1", "1767312000", T0, T0 + 3000))
+        self.assertEqual(set(doc), {"schema", "bridgeVersion", "id", "start", "end", "heartRate"})
+        self.assertIsNone(b.build_workout(_fake_workout(end_time=None)))
+        self.assertNotIn("heartRate", b.build_workout(_fake_workout(samples=[])))
+
+    def test_series_are_averaged_and_gaps_stay(self):
+        w = _fake_workout(3000)
+        for i, s in enumerate(w["samples"]):
+            s["heart_rate"] = 300 if i == 7 else 0 if i == 8 else None if 1000 <= i < 1500 else 100 + i % 5
+        hr = b.build_workout(w)["heartRate"]
+        self.assertLessEqual(len(hr), 600)
+        self.assertGreater(len(hr), 400)                                # 6 second buckets, less the gap
+        self.assertTrue(all(100 <= v <= 104 for _, v in hr))            # 300 and 0 dropped, not clamped
+        self.assertFalse([t for t, _ in hr if 1005 <= t < 1495])        # no invented points in the gap
+        self.assertEqual(sorted(t for t, _ in hr), [t for t, _ in hr])
+        self.assertLessEqual(hr[-1][0], 3000)
+        for span in (1, 599, 600, 601, 7200, 172800):
+            self.assertLessEqual(len(b.average_series([(t, 1.0) for t in range(span + 1)], span)), 600)
+
+    def test_recorded_pace_is_converted_and_stops_left_out(self):
+        w = _fake_workout(300, pauses=[{"start_time": _iso(100), "end_time": _iso(150), "kind": "manual"}])
+        for i, s in enumerate(w["samples"]):
+            s["pace"] = 45.0 if i >= 250 else 5.5  # min per km
+        doc = b.build_workout(w)
+        self.assertEqual({v for _, v in doc["pace"]}, {330})
+        self.assertFalse([t for t, _ in doc["pace"] if 100 <= t < 150 or t >= 250])
+        self.assertEqual(doc["pauses"], [[100, 150]])
+
+    def test_pace_is_derived_from_the_route(self):
+        doc = b.build_workout(_fake_workout(1200, route=_track(1200, 2.5, stop=(600, 720))))
+        steady = [v for t, v in doc["pace"] if t < 570 or t > 750]
+        self.assertTrue(steady and all(abs(v - 400) <= 4 for v in steady))  # 2.5 m/s is 6:40 a km
+        self.assertFalse([t for t, _ in doc["pace"] if 625 <= t <= 695])    # standing still isn't a pace
+        self.assertEqual(doc["altitude"][0][1], 10.0)                       # the route's altitude when samples have none
+        self.assertEqual(doc["altitude"][-1][1], 22.0)
+
+    def test_pace_is_derived_from_distance_first(self):
+        w = _fake_workout(600, route=_track(600, 2.5))
+        for i, s in enumerate(w["samples"]):
+            s["distance_m"] = i * 4.0 if i % 5 == 0 and not 200 < i < 300 else None
+        doc = b.build_workout(w)
+        self.assertEqual({v for _, v in doc["pace"]}, {250})
+        self.assertFalse([t for t, _ in doc["pace"] if 220 <= t <= 280])    # a hole in the readings stays a hole
+
+    def test_route_is_cleaned_and_simplified(self):
+        import math
+        rows = [{"timestamp": _iso(i), "latitude": 0.5 + .01 * math.sin(i / 90) + 1e-5 * math.sin(i * 7.0),
+                 "longitude": 0.5 + .01 * math.cos(i / 57), "altitude_m": None} for i in range(6000)]
+        ends = (rows[0], rows[-1])
+        rows[40] = {"timestamp": _iso(40), "latitude": 0.0, "longitude": 0.0}
+        rows[41] = {"timestamp": _iso(41), "latitude": 95.0, "longitude": 1.0}
+        rows[42] = {"timestamp": _iso(42), "latitude": 10.0, "longitude": 10.0}  # a spike far away
+        rows[43] = {"timestamp": _iso(43), "latitude": None, "longitude": 1.0}
+        route = b.build_workout(_fake_workout(6000, samples=[], route=rows))["route"]
+        self.assertLessEqual(len(route), 400)
+        self.assertGreater(len(route), 50)
+        self.assertTrue(all(.48 <= lat <= .52 and .48 <= lon <= .52 for lat, lon in route))
+        self.assertEqual((route[0], route[-1]), tuple([round(r["latitude"], 5), round(r["longitude"], 5)] for r in ends))
+        self.assertEqual(b.simplify_route([(0.5, 0.5), (0.6, 0.5), (0.7, 0.5)]), [[0.5, 0.5], [0.7, 0.5]])
+
+    def test_splits_laps_zones(self):
+        w = _fake_workout(
+            1000, pauses=[{"start_time": _iso(100), "end_time": _iso(160), "kind": "auto"}],
+            splits=[{"index": 1, "start_time": _iso(0), "end_time": _iso(420), "distance_m": 1000.0, "duration_seconds": 420, "avg_hr": 141, "partial": False},
+                    {"index": 2, "start_time": _iso(420), "end_time": _iso(600), "distance_m": 480.4, "duration_seconds": 180, "avg_hr": None, "partial": True}],
+            laps=[{"index": 1, "start_time": _iso(0), "end_time": _iso(300), "distance_m": 0.0, "duration_seconds": 300, "avg_hr": 120, "max_hr": None}],
+            hr_zones=[{"index": 0, "upper_bound_bpm": 113, "seconds": 60}, {"index": 1, "upper_bound_bpm": 141, "seconds": 900}])
+        doc = b.build_workout(w)
+        self.assertEqual(doc["splits"], [{"km": 1, "seconds": 360, "distanceM": 1000, "avgHr": 141, "partial": False},  # the pause isn't running time
+                                         {"km": 2, "seconds": 180, "distanceM": 480, "partial": True}])
+        self.assertEqual(doc["laps"], [{"seconds": 240, "avgHr": 120}])
+        self.assertEqual(doc["zones"], [{"upperBpm": 113, "seconds": 60}, {"upperBpm": 141, "seconds": 900}])
+        w["hr_zones"][1]["upper_bound_bpm"] = 90  # bounds that don't rise can't be trusted
+        self.assertNotIn("zones", b.build_workout(w))
+
+    def test_source_looks_in_extra_libraries_and_caches(self):
+        calls = []
+
+        def library(name, *ids):
+            def export(wid):
+                calls.append(name)
+                if wid not in ids:
+                    raise b.UnknownWorkout
+                return {"data": {"workouts": [_fake_workout(60, wid)]}}
+            return export
+
+        def broken(wid):
+            raise RuntimeError("secret " + wid)
+
+        with tempfile.TemporaryDirectory() as d:
+            db = os.path.join(d, "zepp.db")
+            open(db, "w").close()
+            os.utime(db, (1000, 1000))
+            src = b.WorkoutSource(library("main", "1"), d, [("old", library("old", "2"))])
+            self.assertEqual(json.loads(src.get("2")[0])["id"], "2")
+            self.assertEqual(calls, ["main", "old"])
+            src.get("2")
+            self.assertEqual(calls, ["main", "old"])          # from memory
+            os.utime(db, (2000, 2000))
+            src.get("2")
+            self.assertEqual(len(calls), 4)                   # the library changed
+            self.assertIsNone(src.get("3"))
+            for i in range(b.WORKOUT_CACHE_SIZE + 5):
+                src.entries[(str(i), None)] = (b"", b"")
+            src.get("1")
+            self.assertEqual(len(src.entries), b.WORKOUT_CACHE_SIZE)
+        # The other library still answers when one is broken; unknown can't be claimed while one is.
+        half = b.WorkoutSource(broken, "/nonexistent", [("old", library("old", "2"))])
+        with self.assertLogs("baseline-bridge") as logs:
+            self.assertIsNotNone(half.get("2"))
+            with self.assertRaises(b.WorkoutExportError) as cm:
+                half.get("3")
+        self.assertNotIn("secret", "".join(logs.output) + str(cm.exception))
+
+    def test_cli_exporter(self):
+        with tempfile.TemporaryDirectory() as d:
+            script = os.path.join(d, "fake-cli")
+            with open(script, "w") as f:
+                f.write('#!/bin/sh\necho "$ZEPPBRIDGE_DATA_DIR $*" > "$0.args"\ncase "$*" in\n'
+                        '*"--workout 1 "*) echo \'{"data":{"workouts":[]}}\';;\n'
+                        '*"--workout 2 "*) echo \'{"ok":false,"errorKind":"data_unavailable"}\'; exit 1;;\n'
+                        '*) echo \'{"ok":false,"errorKind":"database"}\'; echo "private 3" >&2; exit 6;;\nesac\n')
+            os.chmod(script, 0o755)
+            os.environ["ZEPPBRIDGE_CLI"] = script
+            try:
+                self.assertEqual(b.cli_workout_exporter("1", "/lib"), {"data": {"workouts": []}})
+                with open(script + ".args") as f:
+                    self.assertEqual(f.read().strip(), "/lib export --json --format json --detail full --workout 1 --types workouts")
+                with self.assertRaises(b.UnknownWorkout):
+                    b.cli_workout_exporter("2")
+                with self.assertRaises(b.WorkoutExportError) as cm:
+                    b.cli_workout_exporter("3")
+                self.assertEqual(str(cm.exception), "exit code 6")
+                os.environ["ZEPPBRIDGE_CLI"] = "/nonexistent/cli"
+                with self.assertRaises(b.WorkoutExportError):
+                    b.cli_workout_exporter("1")
+            finally:
+                os.environ.pop("ZEPPBRIDGE_CLI", None)
+
+    def test_summary_has_moving_time(self):
+        rows = [dict(LONG["data"]["workouts"][0], moving_seconds=2300), dict(LONG["data"]["workouts"][0], moving_seconds=None)]
+        self.assertEqual([w.get("movingSec") for w in b.build_workouts(rows)], [2300, None])
+
+
 class HttpTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.calls = 0
+
+        def workout(wid):
+            if wid == "boom":
+                raise RuntimeError("private " + wid)
+            if wid != "77:run.a-b_c":
+                raise b.UnknownWorkout
+            return {"data": {"workouts": [_fake_workout(60, wid)]}}
 
         def exporter(start, end, types):
             cls.calls += 1
@@ -370,7 +548,8 @@ class HttpTest(unittest.TestCase):
 
         cache = b.SummaryCache(exporter, cls.tmp.name)
         samples = b.SampleSource(lambda s, e, t: FULL, cls.tmp.name)
-        cls.srv = ThreadingHTTPServer(("127.0.0.1", 0), b.make_handler(cache, TOKEN, 400, samples=samples))
+        cls.srv = ThreadingHTTPServer(("127.0.0.1", 0), b.make_handler(
+            cache, TOKEN, 400, samples=samples, workouts=b.WorkoutSource(workout, cls.tmp.name)))
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
         cls.base = f"http://127.0.0.1:{cls.srv.server_address[1]}"
 
@@ -415,6 +594,43 @@ class HttpTest(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError) as cm:
             self.req("/api/v1/samples", token="wrong")
         self.assertEqual(cm.exception.code, 401)
+
+    def status(self, path, **kw):
+        try:
+            return self.req(path, **kw).status
+        except urllib.error.HTTPError as e:
+            with e:
+                return e.code
+
+    def test_workout(self):
+        r = self.req("/api/v1/workout?id=77:run.a-b_c", headers={"Accept-Encoding": "gzip"})
+        self.assertEqual(r.headers["Content-Encoding"], "gzip")
+        doc = json.loads(gzip.decompress(r.read()))
+        self.assertEqual((doc["schema"], doc["id"]), ("baseline.workout.v1", "77:run.a-b_c"))
+        self.assertEqual(json.load(self.req("/api/v1/workout?id=77:run.a-b_c")), doc)
+        self.assertEqual(self.status("/api/v1/workout?id=78"), 404)
+        self.assertEqual(self.status("/api/v1/workout?id=boom"), 503)
+        for bad in ("", "?id=", "?id=--help", "?id=.a", "?id=a/b", "?id=a%0A", "?id=a%20b", "?id=" + "a" * 81, "?id=1&id=2"):
+            self.assertEqual(self.status("/api/v1/workout" + bad), 400, bad)
+        self.assertEqual(self.status("/api/v1/workout?id=" + "a" * 80), 404)
+        for tok in (None, "wrong"):
+            self.assertEqual(self.status("/api/v1/workout?id=77:run.a-b_c", token=tok), 401)
+        self.assertTrue(json.load(self.req("/api/v1/summary?days=30"))["capabilities"]["workout"])
+
+    def test_log_has_no_queries_or_ids(self):
+        import socket
+        import time
+        with self.assertLogs("baseline-bridge") as logs:
+            for path in ("/api/v1/workout?id=77:run.a-b_c", "/api/v1/workout?id=boom", "/api/v1/workout/77:run.a-b_c"):
+                self.status(path)
+            with socket.create_connection(self.srv.server_address) as s:
+                s.sendall(b"GET /api/v1/workout?id=77:run.a-b_c x y HTTP/1.1\r\n\r\n")
+                s.recv(1000)
+            time.sleep(.05)
+        text = "\n".join(logs.output)
+        self.assertIn("/api/v1/workout 200", text)
+        for private in ("77:run", "boom", "id=", "private"):
+            self.assertNotIn(private, text)
 
     def test_bad_days(self):
         with self.assertRaises(urllib.error.HTTPError) as cm:

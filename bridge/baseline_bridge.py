@@ -8,7 +8,8 @@ rate (`--detail full`, heart_rate only) for the last ~9 months and sends only sm
 each night's lowest heart rate and its time (`hrNadir`, last 30 nights), and per day the lowest
 heart rate (`minHr`) and Fitbit-style Active Zone Minutes (`azm`). `/api/v1/samples` hands out the raw
 per-minute heart rate, HRV (RMSSD) and SpO2 readings for a time window, so the app can copy Zepp's data into
-Health Connect as recorded. It never writes to the
+Health Connect as recorded. `/api/v1/workout` serves one workout's heart rate, pace, altitude, route, splits, laps and
+zones for the app's workout page. It never writes to the
 ZeppBridge database, never talks to the Zepp cloud, and has no dependencies
 beyond the Python standard library.
 
@@ -30,23 +31,28 @@ Environment:
 
 from __future__ import annotations
 
+import bisect
 import datetime as dt
 import gzip
 import hashlib
 import hmac
 import json
 import logging
+import math
 import os
+import re
 import subprocess
 import sys
 import threading
 import time
+from collections import OrderedDict
+from functools import partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 SCHEMA = "baseline.v1"
 
 LONG_TYPES = "daily_activity,recovery,pai,sleep,workouts,vo2max,weight,training_load"
@@ -235,7 +241,6 @@ def hr_readings(samples: list[dict]) -> list[tuple[int, float]]:
 
 def sleep_nadir(readings: list[tuple[int, float]], times: list[int], start: int, end: int) -> dict | None:
     """Lowest 5-reading rolling mean inside [start, end] and the time of its middle reading, or None."""
-    import bisect
     window = readings[bisect.bisect_left(times, start):bisect.bisect_right(times, end)]
     if len(window) < NADIR_MIN_READINGS:
         return None
@@ -365,6 +370,7 @@ def build_workouts(workouts: list[dict]) -> list[dict]:
             "anaerobicTe": _round(w.get("anaerobic_training_effect")),
             "vo2max": _round(w.get("vo2max")),
             "steps": w.get("total_steps"),
+            "movingSec": w.get("moving_seconds") or None,  # without pauses, so a pace can be worked out
             "elevationGainM": _round(w.get("elevation_gain_m"), 0),
             "zoneSeconds": zones,
         }
@@ -520,6 +526,18 @@ def build_summary(long_doc: dict, short_doc: dict, *, start: str, end: str,
 
 # ---------------------------------------------------------------------- cache
 
+def library_mtime(folders: list[str]) -> float | None:
+    """When any of these libraries last changed on disk."""
+    times = []
+    for folder in folders:
+        for name in ("zepp.db", "zepp.db-wal"):
+            try:
+                times.append(os.stat(os.path.join(folder, name)).st_mtime)
+            except OSError:
+                pass
+    return max(times) if times else None
+
+
 class SummaryCache:
     """Re-exports only when the ZeppBridge library changed on disk."""
 
@@ -547,14 +565,7 @@ class SummaryCache:
         return sorted(readings.items())
 
     def library_mtime(self) -> float | None:
-        times = []
-        for folder in [self.data_dir] + [d for d, _, _ in self.extras]:
-            for name in ("zepp.db", "zepp.db-wal"):
-                try:
-                    times.append(os.stat(os.path.join(folder, name)).st_mtime)
-                except OSError:
-                    pass
-        return max(times) if times else None
+        return library_mtime([self.data_dir] + [d for d, _, _ in self.extras])
 
     def get(self, days: int) -> tuple[str, bytes, bytes]:
         mtime = self.library_mtime()
@@ -591,7 +602,7 @@ class SummaryCache:
                 skin.update(skin_temps(folder))
             summary = build_summary(long_doc, short_doc, start=start, end=end, data_modified=mtime,
                                     hr_doc=hr_doc, hr_from=hr_from, extra_docs=extra_docs, skin=skin)
-            summary["capabilities"] = {"sync": self.sync_enabled, "samples": True, "skinTemp": True}
+            summary["capabilities"] = {"sync": self.sync_enabled, "samples": True, "skinTemp": True, "workout": True}
             body = json.dumps(summary, separators=(",", ":"), ensure_ascii=False).encode()
             entry = (etag, body, gzip.compress(body, 6))
             self.entries[days] = entry
@@ -705,6 +716,333 @@ def skin_temps(data_dir: str) -> dict[str, float]:
     return {d: v for d, (_, v) in sorted(best.items())}
 
 
+# -------------------------------------------------------------------- workout
+
+# `GET /api/v1/workout?id=<id>`: one workout with its series, for the app's workout page. A route shows where someone
+# lives, so ids, queries and coordinates never reach the log.
+WORKOUT_SCHEMA = "baseline.workout.v1"
+WORKOUT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}")  # it becomes a CLI argument: use fullmatch
+WORKOUT_CACHE_SIZE = 32
+SERIES_MAX_POINTS = 600
+ROUTE_MAX_POINTS = 400
+ALTITUDE_PLAUSIBLE = (-500.0, 9000.0)
+PACE_PLAUSIBLE = (60.0, 1800.0)  # seconds per km; slower than 2 km/h is standing still, not a pace
+PACE_WINDOW_S = 30               # a derived pace is the distance covered over this many seconds
+TRACK_MAX_GAP_S = 30             # further apart than this, nothing is assumed between two distance readings
+TRACK_MIN_STEP_S = 5             # GPS jitter adds distance when every second counts
+TRACK_MAX_SPEED = 30.0           # m/s; a faster jump between two fixes is a GPS error
+EARTH_RADIUS_M = 6371000.0
+
+
+class UnknownWorkout(Exception):
+    """This library has no workout with that id."""
+
+
+class WorkoutExportError(Exception):
+    """An export failed. The message never contains the id or the CLI's own output."""
+
+
+def cli_workout_exporter(workout_id: str, data_dir: str | None = None) -> dict:
+    """One workout with its series as the parsed export document. Raises UnknownWorkout when it isn't there."""
+    cmd = [
+        os.environ.get("ZEPPBRIDGE_CLI", "zeppbridge-cli"),
+        "export", "--json", "--format", "json", "--detail", "full", "--workout", workout_id, "--types", "workouts",
+    ]
+    env = dict(os.environ, ZEPPBRIDGE_DATA_DIR=data_dir) if data_dir else None
+    try:
+        proc = subprocess.run(cmd, capture_output=True, timeout=120, check=False, env=env)
+    except (OSError, subprocess.SubprocessError) as exc:  # a timeout's own text repeats the whole command
+        raise WorkoutExportError(type(exc).__name__) from None
+    try:
+        doc = json.loads(proc.stdout)
+    except ValueError:
+        doc = None
+    if proc.returncode != 0:
+        if isinstance(doc, dict) and doc.get("errorKind") == "data_unavailable":
+            raise UnknownWorkout
+        raise WorkoutExportError(f"exit code {proc.returncode}")
+    if not isinstance(doc, dict):
+        raise WorkoutExportError("unreadable export")
+    return doc
+
+
+def _num(v: Any) -> float | None:
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        return None
+    return float(v)
+
+
+def _within(v: Any, limits: tuple[float, float]) -> float | None:
+    n = _num(v)
+    return n if n is not None and limits[0] <= n <= limits[1] else None
+
+
+def _bucket_size(span: int) -> int:
+    return max(1, -(-(span + 1) // SERIES_MAX_POINTS))
+
+
+def average_series(points: list[tuple[int, float]], span: int) -> list[tuple[int, float]]:
+    """Means over even time buckets, at most SERIES_MAX_POINTS of them. A bucket without readings stays out."""
+    size = _bucket_size(span)
+    buckets: dict[int, list[float]] = {}
+    for t, v in points:
+        buckets.setdefault(t // size, []).append(v)
+    return [(min(i * size + size // 2, span), sum(vs) / len(vs)) for i, vs in sorted(buckets.items())]
+
+
+def _metres(a: tuple[float, float], b: tuple[float, float]) -> float:
+    """Distance between two (lat, lon) points."""
+    la, lb = math.radians(a[0]), math.radians(b[0])
+    h = math.sin((lb - la) / 2) ** 2 + math.cos(la) * math.cos(lb) * math.sin(math.radians(b[1] - a[1]) / 2) ** 2
+    return 2 * EARTH_RADIUS_M * math.asin(min(1.0, math.sqrt(h)))
+
+
+def clean_route(rows: list[dict]) -> list[tuple[int, float, float]]:
+    """(epoch, lat, lon) of the usable fixes: valid coordinates, not 0,0 (no fix), no single-point spikes."""
+    pts = []
+    for r in rows:
+        t, lat, lon = _epoch(r.get("timestamp")), _within(r.get("latitude"), (-90, 90)), _within(r.get("longitude"), (-180, 180))
+        if t is not None and lat is not None and lon is not None and (lat, lon) != (0.0, 0.0):
+            pts.append((t, lat, lon))
+    pts.sort(key=lambda p: p[0])
+
+    def fast(a: tuple, b: tuple) -> bool:
+        return _metres(a[1:], b[1:]) > TRACK_MAX_SPEED * 2 * max(1, b[0] - a[0])
+    return [p for i, p in enumerate(pts)
+            if not (0 < i < len(pts) - 1 and fast(pts[i - 1], p) and fast(p, pts[i + 1]) and not fast(pts[i - 1], pts[i + 1]))]
+
+
+def simplify_route(points: list[tuple[float, float]], limit: int = ROUTE_MAX_POINTS) -> list[list[float]]:
+    """Douglas-Peucker with a tolerance that grows until at most `limit` (lat, lon) points are left."""
+    if len(points) > 4000:  # a day-long track: thin it first, keeping both ends
+        step = -(-len(points) // 4000)
+        points = points[:-1][::step] + [points[-1]]
+    if len(points) < 2:
+        return []
+    lon_scale = math.cos(math.radians(points[0][0]))
+    unit = math.radians(1) * EARTH_RADIUS_M
+    xy = [((lon - points[0][1]) * unit * lon_scale, (lat - points[0][0]) * unit) for lat, lon in points]
+
+    def off(p: tuple, a: tuple, b: tuple) -> float:
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        length = dx * dx + dy * dy
+        k = 0.0 if length == 0 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length))
+        return math.hypot(p[0] - a[0] - k * dx, p[1] - a[1] - k * dy)
+
+    tolerance = 1.0
+    while True:
+        keep, todo = {0, len(xy) - 1}, [(0, len(xy) - 1)]
+        while todo:
+            a, b = todo.pop()
+            if b - a < 2:
+                continue
+            far, i = max((off(xy[k], xy[a], xy[b]), k) for k in range(a + 1, b))
+            if far > tolerance:
+                keep.add(i)
+                todo += [(a, i), (i, b)]
+        if len(keep) <= limit:
+            return [[round(points[i][0], 5), round(points[i][1], 5)] for i in sorted(keep)]
+        tolerance *= 1.5
+
+
+def merge_pauses(rows: list[dict], start: int, span: int) -> list[tuple[int, int]]:
+    """Pauses in seconds from the start, inside the workout, overlapping ones joined."""
+    spans = []
+    for r in rows:
+        a, b = _epoch(r.get("start_time")), _epoch(r.get("end_time"))
+        if a is not None and b is not None and b > a and 0 <= a - start < span:
+            spans.append((a - start, min(b - start, span)))
+    out: list[tuple[int, int]] = []
+    for a, b in sorted(spans):
+        if out and a <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], b))
+        else:
+            out.append((a, b))
+    return out
+
+
+def _paused(a: int, b: int, pauses: list[tuple[int, int]]) -> int:
+    return sum(max(0, min(b, q) - max(a, p)) for p, q in pauses)
+
+
+def track_distance(samples: list[tuple[int, dict]], route: list[tuple[int, float, float]], start: int) -> list[tuple[int, float]]:
+    """(seconds from start, metres so far): the watch's own distance readings, else added up along the route."""
+    out: list[tuple[int, float]] = []
+    for t, s in samples:
+        d = _num(s.get("distance_m"))
+        if d is not None and d >= (out[-1][1] if out else 0.0):
+            out.append((t, d))
+    if len(out) >= 2 and out[-1][1] > out[0][1]:
+        return out
+    out = []
+    last: tuple[int, float, float] | None = None
+    for p in route:
+        if last is None:
+            out.append((p[0] - start, 0.0))
+        else:
+            dt_s = p[0] - last[0]
+            if dt_s < TRACK_MIN_STEP_S:
+                continue
+            step = _metres(last[1:], p[1:])
+            if step > TRACK_MAX_SPEED * dt_s:
+                continue
+            out.append((p[0] - start, out[-1][1] + step))
+        last = p
+    return out
+
+
+def derive_pace(track: list[tuple[int, float]], span: int, pauses: list[tuple[int, int]]) -> list[tuple[int, float]]:
+    """Seconds per km from distance over a sliding window. Stops, pauses and gaps in the track give no point."""
+    times = [t for t, _ in track]
+
+    def at(t: int) -> float | None:
+        i = bisect.bisect_left(times, t)
+        if i < len(times) and times[i] == t:
+            return track[i][1]
+        if i == 0 or i == len(times) or times[i] - times[i - 1] > TRACK_MAX_GAP_S:
+            return None
+        (t0, d0), (t1, d1) = track[i - 1], track[i]
+        return d0 + (d1 - d0) * (t - t0) / (t1 - t0)
+
+    half, out = PACE_WINDOW_S // 2, []
+    for t in range(half, span - half + 1, max(5, _bucket_size(span))):
+        if _paused(t - half, t + half, pauses):
+            continue
+        a, b = at(t - half), at(t + half)
+        if a is None or b is None or b <= a:
+            continue
+        pace = _within(PACE_WINDOW_S * 1000 / (b - a), PACE_PLAUSIBLE)
+        if pace is not None:
+            out.append((t, pace))
+    return out
+
+
+def build_workout(w: dict) -> dict | None:
+    """The `baseline.workout.v1` document for one exported workout; None when it has no usable times. Series the
+    workout doesn't have are left out."""
+    start, end = _epoch(w.get("start_time")), _epoch(w.get("end_time"))
+    if start is None or end is None or end <= start:
+        return None
+    span = end - start
+
+    def rows(key: str) -> list[dict]:
+        return [r for r in w.get(key) or [] if isinstance(r, dict)]
+
+    samples = sorted(((t - start, s) for s in rows("samples") if (t := _epoch(s.get("timestamp"))) is not None
+                      and 0 <= t - start <= span), key=lambda x: x[0])
+    route = [p for p in clean_route(rows("route")) if 0 <= p[0] - start <= span]
+    pauses = merge_pauses(rows("pauses"), start, span)
+
+    def reading(key: str, limits: tuple[float, float]) -> list[tuple[int, float]]:
+        return [(t, v) for t, s in samples if (v := _within(s.get(key), limits)) is not None]
+
+    heart = average_series(reading("heart_rate", HR_PLAUSIBLE), span)
+    # The export has pace in minutes per km. Average speeds, not paces: that's the pace of the whole bucket.
+    speeds = [(t, 1000 / (v * 60)) for t, v in reading("pace", (PACE_PLAUSIBLE[0] / 60, PACE_PLAUSIBLE[1] / 60))
+              if not _paused(t, t + 1, pauses)]
+    pace = [(t, 1000 / v) for t, v in average_series(speeds, span)]
+    if len(pace) < 2:
+        pace = derive_pace(track_distance(samples, route, start), span, pauses)
+    height = reading("altitude_m", ALTITUDE_PLAUSIBLE)
+    if len(height) < 2:
+        height = [(t - start, v) for r in rows("route") if (t := _epoch(r.get("timestamp"))) is not None
+                  and 0 <= t - start <= span and (v := _within(r.get("altitude_m"), ALTITUDE_PLAUSIBLE)) is not None]
+    altitude = average_series(height, span)
+
+    def timed(r: dict) -> int | None:
+        """Moving seconds of a split or lap: the export's own durations run on through pauses."""
+        a, b = _epoch(r.get("start_time")), _epoch(r.get("end_time"))
+        secs = (b - a - _paused(a - start, b - start, pauses)) if a is not None and b is not None else _num(r.get("duration_seconds"))
+        return int(secs) if secs is not None and secs > 0 else None
+
+    def heart_of(r: dict, key: str) -> Any:
+        return _round(_within(r.get(key), HR_PLAUSIBLE), 0)
+
+    def tidy(item: dict) -> dict:
+        return {k: v for k, v in item.items() if v is not None}
+
+    splits = []
+    for r in rows("splits"):
+        secs, dist, km = timed(r), _num(r.get("distance_m")), _num(r.get("index"))
+        if secs and dist and dist > 0 and km:
+            splits.append(tidy({"km": int(km), "seconds": secs, "distanceM": _round(dist, 0),
+                                "avgHr": heart_of(r, "avg_hr"), "partial": bool(r.get("partial"))}))
+    laps = [tidy({"seconds": secs, "avgHr": heart_of(r, "avg_hr"), "maxHr": heart_of(r, "max_hr")})
+            for r in rows("laps") if (secs := timed(r))]
+
+    hz = w.get("hr_zones")
+    hz = hz.get("zones") if isinstance(hz, dict) else hz
+    zones = [{"upperBpm": int(u), "seconds": int(s)} for z in hz or [] if isinstance(z, dict)
+             and (u := _num(z.get("upper_bound_bpm"))) and (s := _num(z.get("seconds"))) is not None and s >= 0]
+    if any(b["upperBpm"] <= a["upperBpm"] for a, b in zip(zones, zones[1:])) or not any(z["seconds"] for z in zones):
+        zones = []
+
+    doc: dict[str, Any] = {"schema": WORKOUT_SCHEMA, "bridgeVersion": VERSION, "id": str(w.get("workout_id")),
+                           "start": start, "end": end}
+    series = {
+        "heartRate": [[t, _round(v, 0)] for t, v in heart] if len(heart) > 1 else None,
+        "pace": [[t, _round(v, 0)] for t, v in pace] if len(pace) > 1 else None,
+        "altitude": [[t, _round(v, 1)] for t, v in altitude] if len(altitude) > 1 else None,
+        "route": simplify_route([p[1:] for p in route]),
+        "splits": splits, "laps": laps, "pauses": [list(p) for p in pauses], "zones": zones,
+    }
+    doc.update({k: v for k, v in series.items() if v})
+    return doc
+
+
+class WorkoutSource:
+    """One workout's detail on request: the main library first, then the others. One export at a time; the last few
+    answers stay in memory until a library changes on disk."""
+
+    def __init__(self, exporter: Callable[[str], dict], data_dir: str,
+                 extras: list[tuple[str, Callable[[str], dict]]] | None = None):
+        """`exporter` takes a workout id and raises UnknownWorkout; `extras` are (data_dir, exporter) of other accounts."""
+        self.libraries = [(data_dir, exporter)] + (extras or [])
+        self.lock = threading.Lock()
+        self.entries: OrderedDict[tuple[str, float | None], tuple[bytes, bytes]] = OrderedDict()
+
+    def _find(self, workout_id: str) -> dict | None:
+        failed: Exception | None = None
+        for n, (_, exporter) in enumerate(self.libraries):
+            try:
+                doc = exporter(workout_id)
+            except UnknownWorkout:
+                continue
+            except Exception as exc:
+                log.warning("workout export from library %d failed: %s", n, _quiet(exc))
+                failed = failed or exc
+                continue
+            for w in (doc.get("data") or {}).get("workouts") or []:
+                if isinstance(w, dict) and str(w.get("workout_id")) == workout_id:
+                    shaped = build_workout(w)
+                    if shaped:
+                        return shaped
+        if failed:  # it may well be in the library that couldn't be read, so don't call it unknown
+            raise WorkoutExportError(_quiet(failed))
+        return None
+
+    def get(self, workout_id: str) -> tuple[bytes, bytes] | None:
+        """(body, gzipped body), or None when no library has this workout."""
+        with self.lock:
+            key = (workout_id, library_mtime([folder for folder, _ in self.libraries]))
+            if key in self.entries:
+                self.entries.move_to_end(key)
+                return self.entries[key]
+            doc = self._find(workout_id)
+            if doc is None:
+                return None
+            body = json.dumps(doc, separators=(",", ":")).encode()
+            self.entries[key] = (body, gzip.compress(body, 6))
+            while len(self.entries) > WORKOUT_CACHE_SIZE:
+                self.entries.popitem(last=False)
+            return self.entries[key]
+
+
+def _quiet(exc: Exception) -> str:
+    """An error for the log without anything about the workout."""
+    return str(exc) if isinstance(exc, WorkoutExportError) else type(exc).__name__
+
+
 class SampleSource:
     """Exports raw readings for a time window on request (no cache: windows are small and always end 'now')."""
 
@@ -810,9 +1148,10 @@ class SyncJob:
 # ----------------------------------------------------------------------- http
 
 def make_handler(cache: SummaryCache, token: str, max_days: int, sync: "SyncJob | None" = None,
-                 samples: "SampleSource | None" = None):
+                 samples: "SampleSource | None" = None, workouts: "WorkoutSource | None" = None):
     sync = sync or SyncJob(False, 120)
     token_b = token.encode()
+    routes = {"/healthz"} | {f"/api/v1/{name}" for name in ("ping", "sync", "samples", "summary", "workout")}
 
     class Handler(BaseHTTPRequestHandler):
         server_version = f"BaselineBridge/{VERSION}"
@@ -820,6 +1159,14 @@ def make_handler(cache: SummaryCache, token: str, max_days: int, sync: "SyncJob 
 
         def log_message(self, fmt: str, *args: Any) -> None:  # no query strings, no tokens
             log.info("%s %s %s", self.address_string(), self.command, fmt % args)
+
+        def log_request(self, code: Any = "-", size: Any = "-") -> None:
+            # The standard version logs the whole request line, query included.
+            path = getattr(self, "path", "").split("?", 1)[0]
+            self.log_message("%s %s", path if path in routes else "(other path)", int(code) if isinstance(code, int) else code)
+
+        def log_error(self, fmt: str, *args: Any) -> None:  # its text can quote the request line
+            log.info("%s request refused", self.address_string())
 
         def _send(self, status: int, body: bytes = b"", ctype: str = "application/json",
                   headers: dict | None = None) -> None:
@@ -858,6 +1205,8 @@ def make_handler(cache: SummaryCache, token: str, max_days: int, sync: "SyncJob 
                 return self._send(200, json.dumps(sync.status()).encode())
             if url.path == "/api/v1/samples":
                 return self._samples(url.query)
+            if url.path == "/api/v1/workout":
+                return self._workout(url.query)
             if url.path != "/api/v1/summary":
                 return self._error(404, "not found")
             try:
@@ -894,6 +1243,24 @@ def make_handler(cache: SummaryCache, token: str, max_days: int, sync: "SyncJob 
                 return self._error(503, "ZeppBridge export failed — check the bridge logs")
             if "gzip" in (self.headers.get("Accept-Encoding") or ""):
                 return self._send(200, gzip.compress(body, 6), headers={"Content-Encoding": "gzip", "Vary": "Accept-Encoding"})
+            return self._send(200, body)
+
+        def _workout(self, query: str) -> None:
+            if workouts is None:
+                return self._error(404, "not found")
+            ids = parse_qs(query).get("id", [])
+            if len(ids) != 1 or not WORKOUT_ID.fullmatch(ids[0]):
+                return self._error(400, "id must be a workout id")
+            try:
+                entry = workouts.get(ids[0])
+            except Exception as exc:  # export failed: tell the app, keep running
+                log.error("workout failed: %s", _quiet(exc))
+                return self._error(503, "ZeppBridge export failed — check the bridge logs")
+            if entry is None:
+                return self._error(404, "no workout with that id")
+            body, gz = entry
+            if "gzip" in (self.headers.get("Accept-Encoding") or ""):
+                return self._send(200, gz, headers={"Content-Encoding": "gzip", "Vary": "Accept-Encoding"})
             return self._send(200, body)
 
         def do_POST(self) -> None:  # noqa: N802
@@ -947,7 +1314,9 @@ def main() -> int:
     cache.sync_enabled = sync.enabled
     samples = SampleSource(lambda s, e, t: cli_exporter(s, e, t, "full"), os.environ.get("ZEPPBRIDGE_DATA_DIR", "/data"),
                            extras=[(folder, full) for folder, _, full in extras])
-    server = ThreadingHTTPServer((bind, port), make_handler(cache, token, max_days, sync, samples))
+    workouts = WorkoutSource(cli_workout_exporter, os.environ.get("ZEPPBRIDGE_DATA_DIR", "/data"),
+                             extras=[(folder, partial(cli_workout_exporter, data_dir=folder)) for folder, _, _ in extras])
+    server = ThreadingHTTPServer((bind, port), make_handler(cache, token, max_days, sync, samples, workouts))
     log.info("Baseline Bridge %s listening on %s:%d (TZ=%s, on-demand sync %s, %d extra libraries)", VERSION, bind, port,
              os.environ.get("TZ", "unset"), "on" if sync.enabled else "off", len(extras))
     try:
