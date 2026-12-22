@@ -202,17 +202,20 @@ fun ValueText(value: String, unit: String, modifier: Modifier = Modifier, style:
     )
 }
 
-/** "Compared with your normal": a label, tonight's value, and a small picture of it. [note] only when there's something to say. */
+/**
+ * "Compared with your normal": a label, tonight's value, and a small picture of it. [note] only when there's something
+ * to say; [words] when the value is a word rather than a number (calm mode).
+ */
 @Composable
 fun CompareCard(
     label: String, value: String, unit: String, modifier: Modifier = Modifier,
-    note: String? = null, onClick: () -> Unit, visual: @Composable () -> Unit,
+    note: String? = null, words: Boolean = false, onClick: () -> Unit, visual: @Composable () -> Unit,
 ) {
     val shape = MaterialTheme.shapes.large
     Surface(shape = shape, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = modifier.clip(shape).clickable(onClick = onClick)) {
         Column(Modifier.padding(16.dp)) {
             Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            ValueText(value, unit)
+            if (words) Text(value, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 2.dp)) else ValueText(value, unit)
             Spacer(Modifier.height(8.dp))
             visual()
             if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))

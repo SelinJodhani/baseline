@@ -585,7 +585,7 @@ class InsightEngine(
             return Focus(
                 "Learning your normal",
                 "Readiness unlocks after ${Rules.MIN_BASELINE} nights with HRV (${r.calibratingNights} so far). " +
-                    "Wear your watch to sleep — until then you'll see Zepp's own score.",
+                    "Wear your watch to sleep. Until then you'll see Zepp's own score.",
                 Focus.Kind.Calibrate, Level.Unknown,
             )
         }
@@ -613,7 +613,7 @@ class InsightEngine(
         }
         val met = a.activeWeek >= a.activeGoal
         return Focus(
-            if (r.level == Level.Great) "You're primed" else "Steady — train as planned",
+            if (r.level == Level.Great) "You're primed" else "Steady, train as planned",
             when {
                 met && numbers -> "You've hit ${a.activeWeek} of ${a.activeGoal} active minutes this week. Keep the rhythm."
                 met -> "You've hit your weekly active target. Keep the rhythm."

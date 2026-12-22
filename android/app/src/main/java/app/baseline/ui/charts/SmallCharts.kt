@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -58,7 +59,31 @@ fun BandSpark(
     }
 }
 
-/** Progress to a goal: a rounded bar on a quiet track. */
+internal val stageLanes = listOf("awake", "rem", "light", "deep")
+
+/** The night as blocks in four lanes (awake at the top, deep at the bottom), without labels: a picture for a small card. */
+@Composable
+fun NightStrip(stages: List<Triple<Long, Long, String>>, colors: Map<String, Color>, description: String, modifier: Modifier = Modifier) {
+    val p = rememberGrow(stages.size)
+    val blocks = remember(stages) { smoothStages(stages) }
+    Canvas(modifier.fillMaxWidth().height(84.dp).semantics { contentDescription = description }) {
+        if (blocks.isEmpty()) return@Canvas
+        val t0 = blocks.first().first
+        val span = (blocks.last().second - t0).coerceAtLeast(1).toFloat()
+        val h = 15.dp.toPx(); val pitch = (size.height - h) / (stageLanes.size - 1)
+        fun x(t: Long) = (t - t0) / span * size.width
+        clipReveal(p) {
+            blocks.forEach { (a, b, stage) ->
+                val lane = stageLanes.indexOf(stage)
+                if (lane < 0) return@forEach
+                val w = (x(b) - x(a) - 1.5.dp.toPx()).coerceAtLeast(3.dp.toPx())
+                drawRoundRect(colors[stage] ?: Color.Gray, Offset(x(a).coerceAtMost(size.width - w), lane * pitch), Size(w, h), CornerRadius(min(5.dp.toPx(), w / 2)))
+            }
+        }
+    }
+}
+
+/** Progress to a goal:a rounded bar on a quiet track. */
 @Composable
 fun GoalBar(fraction: Float, color: Color, description: String, modifier: Modifier = Modifier) {
     val p = rememberGrow(fraction)
