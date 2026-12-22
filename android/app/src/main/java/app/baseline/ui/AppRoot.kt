@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +41,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.baseline.AppViewModel
 import app.baseline.ui.activity.ActivityScreen
+import app.baseline.ui.activity.WorkoutScreen
 import app.baseline.ui.common.EmptyState
 import app.baseline.ui.onboarding.ConnectScreen
 import app.baseline.ui.settings.SettingsScreen
@@ -101,16 +103,20 @@ private fun Main(vm: AppViewModel) {
     var showHealthspan by rememberSaveable { mutableStateOf(false) }
     var showRecap by rememberSaveable { mutableStateOf(false) }
     var showAll by rememberSaveable { mutableStateOf(false) }
+    var workout by rememberSaveable { mutableStateOf<String?>(null) }
+    // Move keeps its scroll position under a page opened from it; going to another tab starts it at the top again.
+    val moveState = rememberSaveableStateHolder()
+    LaunchedEffect(tab) { if (tab != 3) moveState.removeState("move") }
     val pairing by vm.pairing.collectAsStateWithLifecycle()
     LaunchedEffect(pairing) { if (pairing != null) { showConnect = true } }
     val requested by vm.requestedTab.collectAsStateWithLifecycle()
     LaunchedEffect(requested) {
-        requested?.let { tab = it.coerceIn(0, 3); story = null; showLabs = false; showBodyComp = false; showHealthspan = false; showSettings = false; showConnect = false; showRecap = false; showAll = false; vm.consumeTab() }
+        requested?.let { tab = it.coerceIn(0, 3); story = null; showLabs = false; showBodyComp = false; showHealthspan = false; showSettings = false; showConnect = false; showRecap = false; showAll = false; workout = null; vm.consumeTab() }
     }
     val page by vm.requestedPage.collectAsStateWithLifecycle()
     LaunchedEffect(page) {
         val p = page ?: return@LaunchedEffect
-        story = null; showLabs = false; showBodyComp = false; showHealthspan = false; showSettings = false; showConnect = false; showAll = false
+        story = null; showLabs = false; showBodyComp = false; showHealthspan = false; showSettings = false; showConnect = false; showAll = false; workout = null
         when (p) {
             app.baseline.PAGE_RECAP -> { showRecap = true; vm.consumePage() }
             app.baseline.PAGE_REVIEW_TODAY -> { showRecap = false; tab = 0 } // Today opens the sheet and consumes it
@@ -118,7 +124,7 @@ private fun Main(vm: AppViewModel) {
         }
     }
 
-    BackHandler(enabled = showRecap || showSettings || showConnect || showLabs || showBodyComp || showHealthspan || story != null || showAll || tab != 0) {
+    BackHandler(enabled = showRecap || showSettings || showConnect || showLabs || showBodyComp || showHealthspan || story != null || showAll || workout != null || tab != 0) {
         when {
             showConnect -> showConnect = false
             showSettings -> showSettings = false
@@ -128,12 +134,13 @@ private fun Main(vm: AppViewModel) {
             showHealthspan -> showHealthspan = false
             story != null -> story = null
             showAll -> showAll = false
+            workout != null -> workout = null
             else -> tab = 0
         }
     }
 
     AnimatedContent(
-        targetState = when { showRecap -> 8; showConnect -> 7; showSettings -> 6; showLabs -> 5; showBodyComp -> 4; showHealthspan -> 3; story != null -> 2; showAll -> 1; else -> 0 },
+        targetState = when { showRecap -> 8; showConnect -> 7; showSettings -> 6; showLabs -> 5; showBodyComp -> 4; showHealthspan -> 3; story != null -> 2; showAll -> 1; workout != null -> 9; else -> 0 },
         transitionSpec = {
             if (targetState > initialState) (slideInHorizontally { it / 3 } + fadeIn()) togetherWith fadeOut()
             else fadeIn() togetherWith (slideOutHorizontally { it / 3 } + fadeOut())
@@ -141,6 +148,7 @@ private fun Main(vm: AppViewModel) {
         label = "overlay",
     ) { layer ->
         when (layer) {
+            9 -> model?.let { m -> workout?.let { id -> WorkoutScreen(m, id, load = { w -> vm.workoutDetail(w) }, onBack = { workout = null }) } } ?: Box(Modifier.fillMaxSize())
             8 -> model?.let { m ->
                 app.baseline.ui.recap.RecapScreen(m, onBack = { showRecap = false }, onSeen = { end -> if (vm.settings.value?.recapSeenFor != end) vm.update { it.copy(recapSeenFor = end) } })
             } ?: Box(Modifier.fillMaxSize())
@@ -194,7 +202,9 @@ private fun Main(vm: AppViewModel) {
                                 )
                                 1 -> SleepScreen(m, onRefresh = { vm.pullToRefresh() }, onMetric = openMetric)
                                 2 -> BodyScreen(m, onRefresh = { vm.pullToRefresh() }, onMetric = openMetric, onLabs = { showLabs = true }, onBodyComp = { showBodyComp = true }, onHealthspan = { showHealthspan = true }, onSeeAll = { showAll = true })
-                                else -> ActivityScreen(m, onRefresh = { vm.pullToRefresh() }, onMetric = openMetric)
+                                else -> moveState.SaveableStateProvider("move") {
+                                    ActivityScreen(m, onRefresh = { vm.pullToRefresh() }, onMetric = openMetric, onWorkout = { workout = it })
+                                }
                             }
                         }
                     }

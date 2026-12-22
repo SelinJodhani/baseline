@@ -71,7 +71,7 @@ private const val WORKOUTS_SHORT = 6
 private const val WORKOUTS_LONG = 60
 
 @Composable
-fun ActivityScreen(m: Model, onRefresh: () -> Unit, onMetric: (Metric) -> Unit) {
+fun ActivityScreen(m: Model, onRefresh: () -> Unit, onMetric: (Metric) -> Unit, onWorkout: (String) -> Unit = {}) {
     val a = m.insights.activity
     val h = Brand.health
     val e = m.engine
@@ -131,7 +131,7 @@ fun ActivityScreen(m: Model, onRefresh: () -> Unit, onMetric: (Metric) -> Unit) 
             }
         }
 
-        item { Workouts(m.data.summary?.workouts.orEmpty().sortedByDescending { it.start }, a.workoutsWeek.size, m.insights.zone) }
+        item { Workouts(m.data.summary?.workouts.orEmpty().sortedByDescending { it.start }, a.workoutsWeek.size, m.insights.zone, onWorkout) }
 
         a.load?.let { load ->
             item {
@@ -156,7 +156,7 @@ fun ActivityScreen(m: Model, onRefresh: () -> Unit, onMetric: (Metric) -> Unit) 
 }
 
 @Composable
-private fun Workouts(all: List<Workout>, thisWeek: Int, zone: ZoneId) {
+private fun Workouts(all: List<Workout>, thisWeek: Int, zone: ZoneId, onWorkout: (String) -> Unit) {
     var showAll by rememberSaveable { mutableStateOf(false) }
     val shown = all.take(if (showAll) WORKOUTS_LONG else WORKOUTS_SHORT)
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -167,7 +167,7 @@ private fun Workouts(all: List<Workout>, thisWeek: Int, zone: ZoneId) {
             SectionCard { Text("No workouts recorded yet. Start one on your watch and it shows up here after the next sync.", style = MaterialTheme.typography.bodyMedium, color = muted) }
             return@Column
         }
-        Group { shown.forEachIndexed { i, w -> WorkoutRow(w, i, shown.size, zone) } }
+        Group { shown.forEachIndexed { i, w -> WorkoutRow(w, i, shown.size, zone) { onWorkout(w.id) } } }
         Text(
             "$thisWeek in the last 7 days, ${all.size} recorded", style = MaterialTheme.typography.bodySmall.merge(Numeric), color = muted,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
@@ -178,8 +178,8 @@ private fun Workouts(all: List<Workout>, thisWeek: Int, zone: ZoneId) {
     }
 }
 
-private fun iconFor(type: String): ImageVector = when {
-    "run" in type -> Icons.Rounded.DirectionsRun
+internal fun workoutIcon(type: String): ImageVector = when {
+    "run" in type || "treadmill" in type -> Icons.Rounded.DirectionsRun
     "cycl" in type || "bike" in type -> Icons.Rounded.DirectionsBike
     "strength" in type || "gym" in type || "weight" in type -> Icons.Rounded.FitnessCenter
     "swim" in type -> Icons.Rounded.Pool
@@ -189,32 +189,23 @@ private fun iconFor(type: String): ImageVector = when {
     else -> Icons.Rounded.DirectionsWalk
 }
 
-/** A plain row: there's no workout page yet, so it doesn't look or act like a button. */
+/** When, how long and how hard; tapping it opens the workout's page, which has the rest. */
 @Composable
-private fun WorkoutRow(w: Workout, index: Int, count: Int, zone: ZoneId) {
+private fun WorkoutRow(w: Workout, index: Int, count: Int, zone: ZoneId, onClick: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val date = Instant.ofEpochSecond(w.start).atZone(zone).toLocalDate()
     val distance = w.distanceM?.takeIf { it > 0 }?.let { "${Fmt.km(it)} km" }
     val heart = w.avgHr?.let { "${it.roundToInt()} bpm" }
-    val extras = listOfNotNull(
-        heart.takeIf { distance != null },
-        w.trainingLoad?.let { "Load ${it.roundToInt()}" },
-        w.aerobicTe?.let { "Aerobic effect ${"%.1f".format(it)}" },
-        w.calories?.let { "${it.roundToInt()} kcal" },
-    )
     GroupItem(
         Fmt.workoutName(w.type), index, count,
         supporting = "${Fmt.weekdayShort(date)} ${Fmt.dayMonth(date)}, ${Fmt.clock(w.start, zone)}",
-        icon = iconFor(w.type), tint = Brand.health.heart,
+        icon = workoutIcon(w.type), tint = Brand.health.heart, onClick = onClick,
         trailing = {
             WorkoutPicture(w)
             Column(Modifier.padding(start = 12.dp), horizontalAlignment = Alignment.End) {
                 Text(w.durationMin?.let { Fmt.duration(it.roundToInt()) } ?: "—", style = MaterialTheme.typography.titleMedium.merge(Numeric), textAlign = TextAlign.End)
                 (distance ?: heart)?.let { Text(it, style = MaterialTheme.typography.bodySmall.merge(Numeric), color = muted, textAlign = TextAlign.End) }
             }
-        },
-        below = if (extras.isEmpty()) null else {
-            { Text(extras.joinToString(" · "), style = MaterialTheme.typography.bodySmall.merge(Numeric), color = muted, modifier = Modifier.padding(start = 54.dp, top = 2.dp)) }
         },
     )
 }

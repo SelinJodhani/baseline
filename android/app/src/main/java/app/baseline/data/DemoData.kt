@@ -187,6 +187,96 @@ object DemoData {
         )
     }
 
+    /**
+     * Invented detail for a demo workout, the same every time. The heart rate curve averages and peaks at the workout's
+     * own numbers and spends its time in the zones in the workout's own proportions. Routes are made-up loops in the
+     * sea around 0,0.
+     */
+    fun workoutDetail(w: Workout): WorkoutDetail {
+        val r = Random(mix(w.id.hashCode().toLong()))
+        val end = w.end ?: (w.start + 45 * 60)
+        val span = (end - w.start).toInt().coerceAtLeast(60)
+        val step = (span + 600) / 600
+        val times = (0..span step step).toList()
+        val run = w.type == "running"
+        val ride = w.type == "cycling"
+
+        // How hard each moment is, in no unit: only the order matters.
+        val effort = times.map { t ->
+            val x = t / span.toDouble()
+            val warm = min(1.0, x / 0.1)
+            when {
+                run -> warm + 0.35 * x + 0.10 * sin(x * 17) + r.gauss(0.0, 0.03)
+                ride -> warm + 0.30 * sin(x * 8 * PI) + 0.10 * x + r.gauss(0.0, 0.04)
+                else -> 0.4 * warm + (if (x < 0.93) max(0.0, sin(t / 60.0 * 1.32)).let { it * it } * (0.7 + 0.5 * x) else 0.0) + r.gauss(0.0, 0.03)
+            }
+        }
+        val seconds = w.zoneSeconds?.takeIf { z -> z.size == ZONE_UPPER.size && z.sum() > 0 } ?: listOf(300, 900, 900, 300, 0)
+        val total = seconds.sum().toDouble()
+        val raw = DoubleArray(times.size)
+        times.indices.sortedBy { effort[it] }.forEachIndexed { rank, i ->
+            var at = (rank + 0.5) / times.size * total
+            var zone = 0
+            while (zone < seconds.lastIndex && at > seconds[zone]) { at -= seconds[zone]; zone++ }
+            val low = if (zone == 0) ZONE_UPPER[0] - 20 else ZONE_UPPER[zone - 1]
+            raw[i] = low + (ZONE_UPPER[zone] - low) * (at / seconds[zone].coerceAtLeast(1)).coerceIn(0.0, 1.0)
+        }
+        // One stretch and shift for the curve and the zone limits alike, so they keep fitting each other.
+        val mean = raw.average()
+        val avg = w.avgHr ?: 130.0
+        val scale = ((w.maxHr ?: (avg + 25)) - avg) / (raw.max() - mean).coerceAtLeast(1.0)
+        fun bpm(v: Double) = avg + (v - mean) * scale
+        val heart = times.mapIndexed { i, t -> listOf(t.toDouble(), bpm(raw[i]).roundToInt().toDouble()) }
+        val zones = ZONE_UPPER.mapIndexed { i, u -> ZoneTime(bpm(u.toDouble()).roundToInt(), seconds[i]) }
+
+        val distance = w.distanceM ?: return WorkoutDetail(id = w.id, start = w.start, end = end, heartRate = heart, zones = zones)
+        // Speeds up a little towards the end; scaled so that it covers the workout's distance.
+        val shape = times.map { t -> 0.96 + 0.08 * (t / span.toDouble()) + 0.02 * sin(t / 170.0) + r.gauss(0.0, 0.006) }
+        val speed = shape.map { it / shape.average() * distance / span }
+        val splits = mutableListOf<WorkoutSplit>()
+        var from = 0.0; var travelled = 0.0; var beats = 0.0; var count = 0
+        val inKm = { km: Int, seconds: Double, metres: Double, partial: Boolean ->
+            WorkoutSplit(km, seconds.roundToInt(), metres.roundToInt().toDouble(), if (count > 0) (beats / count).roundToInt().toDouble() else null, partial)
+        }
+        for (i in 0 until times.lastIndex) {
+            val before = travelled
+            travelled += speed[i] * step
+            beats += heart[i][1]; count++
+            val mark = (splits.size + 1) * 1000.0
+            if (travelled >= mark) {
+                val at = times[i] + (mark - before) / speed[i]
+                splits += inKm(splits.size + 1, at - from, 1000.0, false)
+                from = at; beats = 0.0; count = 0
+            }
+        }
+        val left = travelled - splits.size * 1000.0
+        if (left > 1) splits += inKm(splits.size + 1, times.last() - from, left, true)
+
+        val rise = (w.elevationGainM ?: 24.0) / 8 // four hills
+        return WorkoutDetail(
+            id = w.id, start = w.start, end = end, heartRate = heart,
+            pace = times.mapIndexed { i, t -> listOf(t.toDouble(), (1000 / speed[i]).roundToInt().toDouble()) },
+            altitude = times.map { t -> listOf(t.toDouble(), (40 + rise - rise * kotlin.math.cos(t / span.toDouble() * 8 * PI)).round1()) },
+            route = demoLoop(r, distance), splits = splits, zones = zones,
+        )
+    }
+
+    /** Zone limits for the demo person's maximum of 190. */
+    private val ZONE_UPPER = listOf(114, 133, 152, 171, 190)
+
+    /** A wobbly closed loop of [metres] in the open sea around 0,0. */
+    private fun demoLoop(r: Random, metres: Double): List<List<Double>> {
+        val a = r.nextDouble() * 2 * PI; val b = r.nextDouble() * 2 * PI
+        val points = (0..180).map { i ->
+            val angle = i / 180.0 * 2 * PI
+            val radius = 1 + 0.28 * sin(2 * angle + a) + 0.16 * sin(3 * angle + b)
+            0.7 * radius * sin(angle) to radius * kotlin.math.cos(angle)
+        }
+        val length = points.zipWithNext { p, q -> kotlin.math.hypot(q.first - p.first, q.second - p.second) }.sum()
+        val degrees = metres / length / 111_195.0
+        return points.map { (y, x) -> listOf(y * degrees, x * degrees) }
+    }
+
     private fun buildSleep(r: Random, bed: Long, asleepTarget: Int, ill: Double, keepStages: Boolean): Sleep {
         val stages = mutableListOf<List<JsonPrimitive>>()
         var t = bed
