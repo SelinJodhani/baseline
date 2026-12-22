@@ -157,19 +157,6 @@ fun CardHeader(title: String, trailing: String? = null, chevron: Boolean = false
     }
 }
 
-/** Same, for screens that still pass an icon. */
-@Composable
-fun CardHeader(title: String, icon: ImageVector, tint: Color, trailing: String? = null, chevron: Boolean = false) = CardHeader(title, trailing, chevron)
-
-@Composable
-fun LegendItem(color: Color, label: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(color))
-        Spacer(Modifier.width(6.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
 @Composable
 fun Chevron(tint: Color = MaterialTheme.colorScheme.outline) {
     Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = tint)
