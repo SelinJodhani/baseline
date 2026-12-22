@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -77,15 +77,14 @@ fun StatusBarScrim(
 @Composable
 fun EmptyState(message: String, onRetry: () -> Unit, onSettings: () -> Unit) {
     Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(Icons.Rounded.CloudOff, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        TintIcon(Icons.Rounded.CloudOff, size = 64.dp)
         Spacer(Modifier.height(16.dp))
         Text("Can't reach your bridge", style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(8.dp))
         Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         Spacer(Modifier.height(24.dp))
-        Row {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
             OutlinedButton(onClick = onSettings) { Text("Settings") }
-            Spacer(Modifier.width(12.dp))
             Button(onClick = onRetry) { Text("Try again") }
         }
     }

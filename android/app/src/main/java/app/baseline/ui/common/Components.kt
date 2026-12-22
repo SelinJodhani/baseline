@@ -229,12 +229,13 @@ fun groupShape(index: Int, count: Int): Shape {
 fun GroupItem(
     title: String, index: Int, count: Int, modifier: Modifier = Modifier,
     supporting: String? = null, icon: ImageVector? = null, tint: Color? = null,
+    container: Color = MaterialTheme.colorScheme.surfaceContainerLow,
     onClick: (() -> Unit)? = null, trailing: @Composable (RowScope.() -> Unit)? = null,
     below: @Composable (ColumnScope.() -> Unit)? = null,
 ) {
     val shape = groupShape(index, count)
     Surface(
-        shape = shape, color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = shape, color = container,
         modifier = modifier.fillMaxWidth().clip(shape).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
     ) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 11.dp)) {

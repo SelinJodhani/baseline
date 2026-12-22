@@ -14,11 +14,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,6 +29,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import app.baseline.ui.common.TintIcon
 
 /** Fingerprint / face (weak is fine for an app lock) or the phone's own PIN, pattern or password. */
 object AppLock {
@@ -76,8 +75,8 @@ fun LockScreen(onUnlocked: () -> Unit) {
             Modifier.fillMaxSize().padding(32.dp),
             verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Icon(Icons.Rounded.Lock, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(40.dp))
-            Spacer(Modifier.height(16.dp))
+            TintIcon(Icons.Rounded.Lock, size = 72.dp)
+            Spacer(Modifier.height(20.dp))
             Text("Baseline is locked", style = MaterialTheme.typography.headlineSmall)
             Spacer(Modifier.height(24.dp))
             Button(onClick = { ask() }) { Text("Unlock") }

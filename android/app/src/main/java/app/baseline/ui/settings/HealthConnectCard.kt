@@ -3,7 +3,7 @@ package app.baseline.ui.settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -100,7 +100,7 @@ fun HealthConnectCard(vm: AppViewModel, s: AppSettings, bridgeHasSamples: Boolea
     val on = s.healthConnect && granted == true
 
     val cs = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             "Copy Zepp's readings into Health Connect exactly as Zepp recorded them, so Google Health shows the same numbers.",
             style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
@@ -114,7 +114,7 @@ fun HealthConnectCard(vm: AppViewModel, s: AppSettings, bridgeHasSamples: Boolea
             else -> null
         }
         if (blocked != null) {
-            SettingsGroup { RowShell(Icons.Rounded.Info, blocked, null, null, summaryLines = 2) {} }
+            SettingsGroup { RowShell(Icons.Rounded.Info, blocked, null, null) {} }
             return@Column
         }
         SettingsGroup {
@@ -125,8 +125,8 @@ fun HealthConnectCard(vm: AppViewModel, s: AppSettings, bridgeHasSamples: Boolea
                 val failed = status.lastError != null && !status.running
                 RowShell(
                     when { status.running -> Icons.Rounded.Sync; failed -> Icons.Rounded.ErrorOutline; else -> Icons.Rounded.CheckCircle },
-                    statusTitle(status), statusDetail(status), null, summaryLines = 3,
-                    iconTint = if (failed) cs.error else cs.onSurfaceVariant,
+                    statusTitle(status), statusDetail(status), null,
+                    iconTint = if (failed) cs.error else null,
                 ) { if (status.running) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
             }
         }
@@ -168,7 +168,7 @@ fun HealthConnectCard(vm: AppViewModel, s: AppSettings, bridgeHasSamples: Boolea
         if (zeppWrites.isNotEmpty()) {
             Spacer(Modifier.height(4.dp))
             Surface(color = cs.secondaryContainer, shape = MaterialTheme.shapes.large) {
-                Column(Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
+                Column(Modifier.padding(20.dp)) {
                     Text("The Zepp app writes here too", style = MaterialTheme.typography.titleMedium, color = cs.onSecondaryContainer)
                     Spacer(Modifier.height(6.dp))
                     Text(
@@ -177,7 +177,7 @@ fun HealthConnectCard(vm: AppViewModel, s: AppSettings, bridgeHasSamples: Boolea
                         style = MaterialTheme.typography.bodyMedium, color = cs.onSecondaryContainer,
                     )
                     Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalButton(onClick = { ctx.startActivity(HealthConnectSync.manageIntent(ctx, HealthConnectSync.ZEPP)) }) { Text("Zepp's access") }
                         TextButton(onClick = { ctx.startActivity(HealthConnectSync.manageIntent(ctx, null)) }) { Text("Open Health Connect") }
                     }

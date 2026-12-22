@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -18,7 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -52,6 +52,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import app.baseline.AppViewModel
 import app.baseline.data.Repository
 import app.baseline.ui.common.AppMark
+import app.baseline.ui.common.BackArrow
+import app.baseline.ui.theme.lead
 import kotlinx.coroutines.launch
 
 const val SETUP_GUIDE_URL = "https://github.com/SelinJodhani/baseline/blob/main/docs/SETUP.md"
@@ -80,18 +82,20 @@ fun ConnectScreen(vm: AppViewModel, initialUrl: String, initialToken: String = "
                 .verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
         ) {
             if (onBack != null) {
-                IconButton(onClick = onBack, modifier = Modifier.padding(top = 4.dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+                Spacer(Modifier.height(8.dp))
+                BackArrow(onBack)
             } else Spacer(Modifier.height(48.dp))
             Spacer(Modifier.height(16.dp))
             AppMark(Modifier.size(88.dp))
             Spacer(Modifier.height(8.dp))
             Text("Baseline", style = MaterialTheme.typography.displayMedium)
+            Spacer(Modifier.height(4.dp))
             Text(
                 "Your Amazfit data, distilled to what matters: how recovered you are, how you slept, and whether you moved enough.",
-                style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.lead, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(28.dp))
-            Text("Connect your bridge", style = MaterialTheme.typography.titleMedium)
+            Text("Connect your bridge", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(4.dp))
             Text(
                 "Baseline reads from Baseline Bridge, a tiny server that runs next to ZeppBridge on your own machine. Nothing goes to any third party.",
@@ -135,18 +139,18 @@ fun ConnectScreen(vm: AppViewModel, initialUrl: String, initialToken: String = "
                     }
                 },
                 enabled = !busy && url.isNotBlank() && token.isNotBlank(),
-                modifier = Modifier.fillMaxWidth().height(52.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
             ) {
                 if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text("Connect")
             }
             Spacer(Modifier.height(10.dp))
             if (hcAvailable) {
-                OutlinedButton(onClick = { error = null; askHc.launch(app.baseline.health.HcSource.PERMISSIONS) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                OutlinedButton(onClick = { error = null; askHc.launch(app.baseline.health.HcSource.PERMISSIONS) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                     Text("Use Health Connect instead")
                 }
                 Spacer(Modifier.height(10.dp))
             }
-            OutlinedButton(onClick = { vm.startDemo(); onDone() }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Explore with demo data") }
+            OutlinedButton(onClick = { vm.startDemo(); onDone() }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Explore with demo data") }
             Spacer(Modifier.height(8.dp))
             TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, SETUP_GUIDE_URL.toUri())) }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                 Text("How do I set up the bridge?")

@@ -85,8 +85,21 @@ object BodyStory {
 
     const val NAMED = 2
 
-    fun labs(data: LabsData): Labs? {
-        val markers = data.latestMarkers().map { it.second }
+    /** One report in a few words. Results without a lab range are never counted as in range. */
+    fun rangeWords(markers: List<LabMarker>): String {
+        val out = markers.count { it.outOfRange }
+        val inside = markers.count { it.status == LabFlag.Normal }
+        return when {
+            out > 0 -> "$out outside range"
+            inside == 0 -> "no lab ranges"
+            inside == markers.size -> "all in range"
+            else -> "$inside in range"
+        }
+    }
+
+    fun labs(data: LabsData): Labs? = labs(data.latestMarkers().map { it.second })
+
+    fun labs(markers: List<LabMarker>): Labs? {
         if (markers.isEmpty()) return null
         val out = markers.filter { it.outOfRange }
         val judged = markers.count { it.outOfRange || it.status == LabFlag.Normal }

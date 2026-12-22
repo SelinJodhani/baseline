@@ -10,15 +10,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,7 +25,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -44,6 +40,9 @@ import app.baseline.ui.charts.TrendChart
 import app.baseline.ui.common.KeyValue
 import app.baseline.ui.common.SectionCard
 import app.baseline.ui.common.CardGrid
+import app.baseline.ui.common.CardHeader
+import app.baseline.ui.common.Group
+import app.baseline.ui.common.GroupItem
 import app.baseline.ui.common.CompareCard
 import app.baseline.ui.charts.BandSpark
 import app.baseline.ui.theme.Brand
@@ -153,7 +152,7 @@ fun BodyCompScreen(onBack: () -> Unit, onOpenSettings: () -> Unit, vm: LabsViewM
                     val first = pts.first(); val last = pts.last()
                     Text(
                         if (pts.size == 1) "One scan · ${LabDates.pretty(first.date)}"
-                        else "${pts.size} scans · ${LabDates.pretty(first.date)} – ${LabDates.pretty(last.date)}",
+                        else "${pts.size} scans · ${LabDates.pretty(first.date)} to ${LabDates.pretty(last.date)}",
                         style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(8.dp))
@@ -185,31 +184,29 @@ fun BodyCompScreen(onBack: () -> Unit, onOpenSettings: () -> Unit, vm: LabsViewM
             }
             item { LatestCard(latest) }
             item {
-                SectionLabel("Scans · newest first")
+                SectionLabel("Scans")
                 Spacer(Modifier.height(8.dp))
-                Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    Column {
-                        val rev = scans.asReversed()
-                        rev.forEachIndexed { i, s ->
-                            val prev = rev.getOrNull(i + 1)
-                            if (i > 0) HorizontalDivider(Modifier.padding(start = 20.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .4f))
-                            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(LabDates.pretty(s.date), style = MaterialTheme.typography.titleMedium)
-                                    Text(
-                                        listOfNotNull(s.weightKg?.let { "${fmtNum(it)} kg" }, s.percentBodyFat?.let { "${fmtNum(it)}% fat" }, s.skeletalMuscleKg?.let { "${fmtNum(it)} kg muscle" }).joinToString(" · "),
+                val rev = scans.asReversed()
+                Group {
+                    rev.forEachIndexed { i, s ->
+                        val prev = rev.getOrNull(i + 1)
+                        GroupItem(
+                            LabDates.pretty(s.date), i, rev.size,
+                            supporting = listOfNotNull(s.weightKg?.let { "${fmtNum(it)} kg" }, s.percentBodyFat?.let { "${fmtNum(it)}% fat" }, s.skeletalMuscleKg?.let { "${fmtNum(it)} kg muscle" })
+                                .joinToString(" · ").ifEmpty { null },
+                            trailing = if (vm.demo) null else ({ IconButton(onClick = { deleting = s }) { Icon(Icons.Outlined.Delete, "Delete scan") } }),
+                            below = {
+                                if (prev != null) {
+                                    val ds = listOf("weight" to delta(s.weightKg, prev.weightKg), "fat" to delta(s.bodyFatKg, prev.bodyFatKg), "muscle" to delta(s.skeletalMuscleKg, prev.skeletalMuscleKg))
+                                        .filter { it.second != null }
+                                    val bits = ds.filter { abs(it.second!!) >= 0.05 }.map { "${it.first} ${signed(it.second!!, "kg")}" }
+                                    if (ds.isNotEmpty()) Text(
+                                        if (bits.isEmpty()) "No change from the scan before" else "Since the scan before: ${bits.joinToString(", ")}",
                                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
-                                    if (prev != null) {
-                                        val ds = listOf("weight" to delta(s.weightKg, prev.weightKg), "fat" to delta(s.bodyFatKg, prev.bodyFatKg), "muscle" to delta(s.skeletalMuscleKg, prev.skeletalMuscleKg))
-                                            .filter { it.second != null }
-                                        val bits = ds.filter { abs(it.second!!) >= 0.05 }.map { "${it.first} ${signed(it.second!!, "kg")}" }
-                                        if (ds.isNotEmpty()) Text(if (bits.isEmpty()) "No change from the scan before" else bits.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
                                 }
-                                if (!vm.demo) IconButton(onClick = { deleting = s }) { Icon(Icons.Outlined.Delete, "Delete scan") }
-                            }
-                        }
+                            },
+                        )
                     }
                 }
             }
@@ -252,7 +249,7 @@ private fun ChangeCard(scans: List<InBodyScan>) {
                 append(if (abs(dw) < 0.3) "weight about the same" else "${if (dw < 0) "down" else "up"} ${fmtNum(abs(dw))} kg")
                 append(". ")
                 append(when {
-                    df < -0.3 && dl > -0.3 -> "Fat fell ${fmtNum(abs(df))} kg while lean mass ${if (dl >= 0.3) "rose ${fmtNum(dl)} kg" else "held steady"} — the change you want."
+                    df < -0.3 && dl > -0.3 -> "Fat fell ${fmtNum(abs(df))} kg while lean mass ${if (dl >= 0.3) "rose ${fmtNum(dl)} kg" else "held steady"}."
                     df < -0.3 && dl <= -0.3 -> "Fat fell ${fmtNum(abs(df))} kg and lean mass ${fmtNum(abs(dl))} kg. Strength training and enough protein help keep the lean part."
                     df > 0.3 && dl >= 0.3 -> "Lean mass rose ${fmtNum(dl)} kg and fat ${fmtNum(df)} kg."
                     df > 0.3 -> "Fat rose ${fmtNum(df)} kg${if (dl <= -0.3) " and lean mass fell ${fmtNum(abs(dl))} kg" else ""}."
@@ -286,14 +283,14 @@ private fun ChangeStat(label: String, d: Double, higherIsBetter: Boolean?, modif
     }
     Column(modifier) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(signed(d, "kg"), style = MaterialTheme.typography.titleLarge.merge(Numeric), fontWeight = FontWeight.SemiBold, color = c)
+        Text(signed(d, "kg"), style = MaterialTheme.typography.titleLarge.merge(Numeric), color = c)
     }
 }
 
 @Composable
 private fun LatestCard(latest: InBodyScan) {
     SectionCard {
-        Text("Latest scan · ${LabDates.pretty(latest.date)}", style = MaterialTheme.typography.titleMedium)
+        CardHeader("Latest scan", LabDates.pretty(latest.date))
         Spacer(Modifier.height(14.dp))
         val cells = listOfNotNull(
             latest.bodyFatKg?.let { "Fat mass" to "${fmtNum(it)} kg" },
@@ -305,7 +302,7 @@ private fun LatestCard(latest: InBodyScan) {
             latest.proteinKg?.let { "Protein" to "${fmtNum(it)} kg" },
             latest.mineralKg?.let { "Minerals" to "${fmtNum(it)} kg" },
             latest.smi?.let { "SMI" to "${fmtNum(it)} kg/m²" },
-            latest.waistHipRatio?.let { "Waist–hip" to fmtNum(it) },
+            latest.waistHipRatio?.let { "Waist to hip" to fmtNum(it) },
             latest.visceralFatLevel?.let { "Visceral fat" to "level ${fmtNum(it)}" },
             latest.inBodyScore?.let { "InBody score" to fmtNum(it) },
             latest.phaseAngle?.let { "Phase angle" to "${fmtNum(it)}°" },
@@ -320,18 +317,17 @@ private fun LatestCard(latest: InBodyScan) {
             Spacer(Modifier.height(4.dp))
             Row {
                 Text("Segment", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                Text("Lean", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(100.dp))
-                Text("Fat", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(90.dp))
+                Text("Lean", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1.2f))
+                Text("Fat", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1.2f))
             }
             partNames.forEach { (part, name) ->
                 val lean = latest.segmentalLean.firstOrNull { it.part == part }
                 val fat = latest.segmentalFat.firstOrNull { it.part == part }
                 if (lean == null && fat == null) return@forEach
-                HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .4f))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    Text(segText(lean?.kg, lean?.percent), style = MaterialTheme.typography.bodySmall.merge(Numeric), modifier = Modifier.width(100.dp))
-                    Text(segText(fat?.kg, fat?.percent), style = MaterialTheme.typography.bodySmall.merge(Numeric), modifier = Modifier.width(90.dp))
+                    Text(segText(lean?.kg, lean?.percent), style = MaterialTheme.typography.bodySmall.merge(Numeric), modifier = Modifier.weight(1.2f))
+                    Text(segText(fat?.kg, fat?.percent), style = MaterialTheme.typography.bodySmall.merge(Numeric), modifier = Modifier.weight(1.2f))
                 }
             }
             balance(latest)?.let {

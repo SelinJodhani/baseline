@@ -1,19 +1,19 @@
 package app.baseline.update
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.baseline.BaselineApp
+import app.baseline.ui.common.TintIcon
 import kotlinx.coroutines.launch
 
 private const val PLAY_PROTECT_HINT =
@@ -50,11 +51,11 @@ fun UpdateBanner() {
         else -> return
     }
     Surface(shape = RoundedCornerShape(28.dp), color = cs.primaryContainer) {
-        Column(Modifier.padding(18.dp)) {
+        Column(Modifier.padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.SystemUpdate, null, tint = cs.onPrimaryContainer, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(10.dp))
-                Text("Baseline ${update.version} is available", style = MaterialTheme.typography.titleSmall, color = cs.onPrimaryContainer, modifier = Modifier.weight(1f))
+                TintIcon(Icons.Rounded.SystemUpdate, cs.onPrimaryContainer)
+                Spacer(Modifier.width(14.dp))
+                Text("Baseline ${update.version} is available", style = MaterialTheme.typography.titleMedium, color = cs.onPrimaryContainer, modifier = Modifier.weight(1f))
             }
             when (val s = state) {
                 is Updater.State.Downloading -> {
@@ -64,7 +65,7 @@ fun UpdateBanner() {
                 is Updater.State.Ready -> {
                     Spacer(Modifier.height(6.dp))
                     Text(PLAY_PROTECT_HINT, style = MaterialTheme.typography.bodySmall, color = cs.onPrimaryContainer)
-                    Row {
+                    FlowRow {
                         TextButton(onClick = { Updater.install(ctx, s.file) }) { Text("Install") }
                         TextButton(onClick = { Updater.openPage(ctx, update.pageUrl) }) { Text("Download from GitHub") }
                     }
@@ -76,11 +77,9 @@ fun UpdateBanner() {
                 }
                 else -> {
                     Spacer(Modifier.height(8.dp))
-                    Row {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { scope.launch { Updater.downloadAndInstall(ctx, update) } }) { Text("Update") }
-                        Spacer(Modifier.width(8.dp))
                         TextButton(onClick = { Updater.openPage(ctx, update.pageUrl) }) { Text("What's new") }
-                        Spacer(Modifier.weight(1f))
                         TextButton(onClick = { scope.launch { Updater.skip(store, update) } }) { Text("Skip") }
                     }
                 }

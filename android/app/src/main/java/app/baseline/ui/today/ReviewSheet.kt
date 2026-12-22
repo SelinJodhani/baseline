@@ -11,9 +11,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EditNote
@@ -88,8 +88,8 @@ fun ReviewSheet(
     val entry = journal.entry(day)
     var tags by rememberSaveable(day.toString()) { mutableStateOf(entry?.tags.orEmpty()) }
     var done by rememberSaveable(day.toString()) { mutableStateOf(entry?.focusDone) }
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = state, containerColor = cs.surfaceContainerLow) {
-        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = state, containerColor = cs.surface) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             Text(if (isToday) "How was today?" else "How was yesterday?", style = MaterialTheme.typography.headlineSmall)
             val focus = entry?.focus
             if (focus != null && !isToday) {

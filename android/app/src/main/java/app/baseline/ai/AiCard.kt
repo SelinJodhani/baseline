@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
@@ -41,6 +40,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.baseline.Model
+import app.baseline.ui.common.Chevron
+import app.baseline.ui.common.TintIcon
 import app.baseline.ui.story.Metric
 import app.baseline.ui.story.Spec
 import kotlinx.coroutines.launch
@@ -87,15 +88,15 @@ fun AiCard(
                 .padding(20.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.AutoAwesome, null, tint = cs.primary, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(10.dp))
+                TintIcon(Icons.Rounded.AutoAwesome)
+                Spacer(Modifier.width(14.dp))
                 Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 when {
                     collapsed -> TextButton(onClick = { hidden.set(title, false) }) { Text("Show") }
                     state is AiState.Loading -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    clickable -> Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = cs.onSurfaceVariant)
+                    clickable -> Chevron()
                     state is AiState.Done || state is AiState.Error ->
-                        IconButton(onClick = { hidden.set(title, true) }, modifier = Modifier.size(32.dp)) { Icon(Icons.Rounded.Close, "Hide", tint = cs.onSurfaceVariant, modifier = Modifier.size(18.dp)) }
+                        IconButton(onClick = { hidden.set(title, true) }) { Icon(Icons.Rounded.Close, "Hide", tint = cs.onSurfaceVariant, modifier = Modifier.size(18.dp)) }
                 }
             }
             if (collapsed) return@Column
@@ -129,7 +130,7 @@ fun AiCard(
                     Text(state.text, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp))
                     state.note?.let {
                         Spacer(Modifier.height(6.dp))
-                        Text(it, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                     }
                 }
             }

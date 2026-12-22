@@ -86,6 +86,16 @@ class BodyStoryTest {
         assertEquals("Your lab gave no range for these.", none.sentence)
     }
 
+    @Test fun `a report in a few words`() {
+        val fine = marker("Iron", 15.0)
+        val noRange = marker("Other", 15.0, null, null)
+        assertEquals("all in range", BodyStory.rangeWords(listOf(fine, fine)))
+        assertEquals("1 in range", BodyStory.rangeWords(listOf(fine, noRange)))
+        assertEquals("1 outside range", BodyStory.rangeWords(listOf(fine, marker("LDL", 30.0), noRange)))
+        assertEquals("no lab ranges", BodyStory.rangeWords(listOf(noRange)))
+        assertEquals("no lab ranges", BodyStory.rangeWords(emptyList()))
+    }
+
     @Test fun `only the newest value of a marker counts`() {
         val data = LabsData(
             reports = listOf(

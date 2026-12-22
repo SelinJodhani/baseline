@@ -27,10 +27,7 @@ import androidx.compose.material.icons.rounded.SentimentNeutral
 import androidx.compose.material.icons.rounded.SentimentSatisfied
 import androidx.compose.material.icons.rounded.Sick
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -61,6 +58,8 @@ import app.baseline.insight.Level
 import app.baseline.insight.Rules
 import app.baseline.insight.Signal
 import app.baseline.insight.Verb
+import app.baseline.ui.common.Group
+import app.baseline.ui.common.GroupItem
 import app.baseline.ui.theme.Brand
 import app.baseline.ui.theme.Numeric
 
@@ -87,7 +86,7 @@ fun QuietChip(text: String, modifier: Modifier = Modifier) {
     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = modifier) {
         Text(
             text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
         )
     }
 }
@@ -127,20 +126,11 @@ private fun modeLine(m: LifeMode) = when (m) {
 fun ModeBanner(span: ModeSpan, m: Model, onOff: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val day = span.dayOf(m.insights.today).coerceIn(1, Journal.MODE_MAX_DAYS)
-    Surface(shape = RoundedCornerShape(28.dp), color = cs.surfaceContainerHigh) {
-        Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(modeIcon(span.mode), null, tint = cs.onSurfaceVariant, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text("${modeTitle(span.mode)} · day $day of ${Journal.MODE_MAX_DAYS}", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    if (span.mode.excludedFromBaseline) "Targets are paused, and these days won't count toward your normal." else "Targets are paused.",
-                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-                )
-            }
-            TextButton(onClick = onOff) { Text("Turn off") }
-        }
-    }
+    GroupItem(
+        "${modeTitle(span.mode)}, day $day of ${Journal.MODE_MAX_DAYS}", 0, 1, icon = modeIcon(span.mode), container = cs.surfaceContainerHigh,
+        supporting = if (span.mode.excludedFromBaseline) "Targets are paused, and these days won't count toward your normal." else "Targets are paused.",
+        trailing = { TextButton(onClick = onOff) { Text("Turn off") } },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -148,25 +138,25 @@ fun ModeBanner(span: ModeSpan, m: Model, onOff: () -> Unit) {
 fun ModeSheet(active: ModeSpan?, onPick: (LifeMode?) -> Unit, onDismiss: () -> Unit) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val cs = MaterialTheme.colorScheme
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = cs.surfaceContainerLow) {
-        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = cs.surface) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             Text("Taking it easy?", style = MaterialTheme.typography.headlineSmall)
             Spacer(Modifier.height(6.dp))
             Text(
                 "Pause your targets for a while. Baseline keeps it gentle until you turn it off, or for ${Journal.MODE_MAX_DAYS} days.",
                 style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
             )
-            Spacer(Modifier.height(12.dp))
-            LifeMode.entries.forEach { mode ->
-                val on = active?.mode == mode
-                ListItem(
-                    leadingContent = { Icon(modeIcon(mode), null, tint = if (on) cs.primary else cs.onSurfaceVariant) },
-                    headlineContent = { Text(mode.label) },
-                    supportingContent = { Text(modeLine(mode)) },
-                    trailingContent = if (on) ({ Icon(Icons.Rounded.Check, "On", tint = cs.primary) }) else null,
-                    modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable { onPick(if (on) null else mode) },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                )
+            Spacer(Modifier.height(16.dp))
+            Group {
+                LifeMode.entries.forEachIndexed { i, mode ->
+                    val on = active?.mode == mode
+                    GroupItem(
+                        mode.label, i, LifeMode.entries.size, supporting = modeLine(mode), icon = modeIcon(mode),
+                        container = if (on) cs.surfaceContainerHighest else cs.surfaceContainerLow,
+                        onClick = { onPick(if (on) null else mode) },
+                        trailing = if (on) ({ Icon(Icons.Rounded.Check, "On", tint = cs.primary) }) else null,
+                    )
+                }
             }
             if (active != null) {
                 Spacer(Modifier.height(8.dp))
@@ -198,8 +188,8 @@ fun WhySheet(m: Model, onHistory: () -> Unit, onDismiss: () -> Unit) {
     val h = Brand.health
     val r = m.insights.readiness
     var raw by rememberSaveable { mutableStateOf(false) }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = cs.surfaceContainerLow) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = cs.surface) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             Text(
                 if (r.verb == null) r.headline else "Why “${r.verb.label}” today",
                 style = MaterialTheme.typography.headlineSmall,
@@ -214,28 +204,19 @@ fun WhySheet(m: Model, onHistory: () -> Unit, onDismiss: () -> Unit) {
             }
             Text(intro, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
             Spacer(Modifier.height(16.dp))
-            r.contributors.forEachIndexed { idx, c ->
-                if (idx > 0) HorizontalDivider(Modifier.padding(vertical = 12.dp), color = cs.outlineVariant.copy(alpha = .4f))
-                Row(verticalAlignment = Alignment.Top) {
-                    Box(Modifier.padding(top = 6.dp).size(10.dp).clip(CircleShape).background(if (c.level == Level.Unknown) cs.outlineVariant else h.of(c.level)))
-                    Spacer(Modifier.width(14.dp))
-                    Column {
-                        Text(c.name, style = MaterialTheme.typography.titleSmall)
-                        Text(c.sentence, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
-                        if (raw) {
-                            Spacer(Modifier.height(4.dp))
-                            Text(c.raw, style = MaterialTheme.typography.labelMedium.merge(Numeric), color = cs.onSurface)
-                        }
-                    }
+            Group {
+                r.contributors.forEachIndexed { i, c ->
+                    GroupItem(
+                        c.name, i, r.contributors.size, supporting = c.sentence,
+                        trailing = { Box(Modifier.size(12.dp).clip(CircleShape).background(if (c.level == Level.Unknown) cs.outlineVariant else h.of(c.level))) },
+                        below = { if (raw) Text(c.raw, style = MaterialTheme.typography.labelMedium.merge(Numeric), modifier = Modifier.padding(top = 4.dp)) },
+                    )
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Show the numbers", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                Switch(checked = raw, onCheckedChange = { raw = it })
-            }
+            Spacer(Modifier.height(8.dp))
+            GroupItem("Show the numbers", 0, 1, onClick = { raw = !raw }, trailing = { Switch(checked = raw, onCheckedChange = { raw = it }) })
             if (raw) {
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(12.dp))
                 Text(
                     buildString {
                         r.score?.let { append("Score $it. ") }
