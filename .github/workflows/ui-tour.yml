@@ -16,10 +16,8 @@ jobs:
       matrix:
         include:
           - { name: run, title: Running, gpu: swiftshader_indirect }
-          - { name: run-solid, title: Running, gpu: swiftshader_indirect }
-          - { name: run-nofill, title: Running, gpu: swiftshader_indirect }
-          - { name: run-swangle, title: Running, gpu: swangle_indirect }
-          - { name: strength-solid, title: Strength training, gpu: swiftshader_indirect }
+          - { name: run-again, title: Running, gpu: swiftshader_indirect }
+          - { name: strength, title: Strength training, gpu: swiftshader_indirect }
     name: ${{ matrix.name }}
     defaults:
       run:
