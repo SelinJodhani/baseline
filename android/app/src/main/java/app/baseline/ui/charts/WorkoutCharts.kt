@@ -15,10 +15,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -87,7 +85,7 @@ fun RouteLine(route: List<List<Double>>, color: Color, startColor: Color, descri
 }
 
 /**
- * One reading over the length of a workout. Touch or drag to read a moment. [stops] (value to colour, lowest first)
+ * One reading over the length of a workout. Touch or drag to read a moment. [stops] (the value each colour ends at, lowest first)
  * colours the line by height; [flip] puts low values on top, as a pace reads. Gaps stay empty.
  */
 @Composable
@@ -156,13 +154,12 @@ fun SeriesChart(
                 free = xx + tm.size.width + 8.dp.toPx()
             }
         }
-        val brush = if (stops.size < 2) SolidColor(color) else {
-            val high = stops.last().first; val low = stops.first().first
-            Brush.verticalGradient(
-                *stops.asReversed().map { (v, c) -> ((high - v) / (high - low)).toFloat().coerceIn(0f, 1f) to c }.toTypedArray(),
-                startY = y(high), endY = y(low),
-            )
-        }
+        // Solid bands, not a gradient: a gradient on these paths froze the emulator's software renderer.
+        val bands = if (stops.size < 2) listOf(Triple(0f, bottom, color)) else stops.mapIndexed { i, (end, c) ->
+            val from = if (i == stops.lastIndex) 0f else y(end).coerceIn(0f, bottom)
+            val to = if (i == 0) bottom else y(stops[i - 1].first).coerceIn(0f, bottom)
+            Triple(from, to, c)
+        }.filter { (from, to, _) -> to > from }
         val shapes = memo.get(Triple(size, left, span)) {
             runs.map { run ->
                 val dots = run.map { Offset(x(it.sec), y(it.value)) }
@@ -175,10 +172,14 @@ fun SeriesChart(
         }
         clipRect(0f, 0f, size.width, bottom) {
             clipReveal(p) {
-                shapes.forEach { s ->
-                    if (s.line == null || s.fill == null) drawCircle(brush, 1.5.dp.toPx(), s.dot) else {
-                        drawPath(s.fill, brush, alpha = .16f)
-                        drawPath(s.line, brush, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                bands.forEach { (from, to, c) ->
+                    clipRect(0f, from, size.width, to) {
+                        shapes.forEach { s ->
+                            if (s.line == null || s.fill == null) drawCircle(c, 1.5.dp.toPx(), s.dot) else {
+                                drawPath(s.fill, c, alpha = .16f)
+                                drawPath(s.line, c, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                            }
+                        }
                     }
                 }
             }
@@ -187,7 +188,8 @@ fun SeriesChart(
             val at = Offset(x(s.sec), y(s.value).coerceIn(top, bottom))
             drawLine(cs.onSurfaceVariant.copy(alpha = .5f), Offset(at.x, top), Offset(at.x, bottom), 1.dp.toPx())
             drawCircle(cs.surface, 6.dp.toPx(), at)
-            drawCircle(brush, 4.dp.toPx(), at)
+            val here = if (stops.size < 2) color else (stops.firstOrNull { s.value <= it.first } ?: stops.last()).second
+            drawCircle(here, 4.dp.toPx(), at)
             val tm = measurer.measure("${SeriesMath.clock(s.sec)}  ·  ${readout(s.value)}", tip)
             val padX = 10.dp.toPx(); val padY = 6.dp.toPx()
             val w = tm.size.width + padX * 2; val h = tm.size.height + padY * 2

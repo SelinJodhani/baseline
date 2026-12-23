@@ -257,7 +257,7 @@ private fun ChartCard(w: Workout, d: WorkoutDetail) {
                 CardHeader("Heart rate", trailing = "highest ${w.maxHr?.roundToInt() ?: high} bpm")
                 Spacer(Modifier.height(14.dp))
                 val colors = zoneColors(d.zones.size, h)
-                val stops = if (d.zones.size < 2) emptyList() else SeriesMath.zoneMiddles(d.zones.map { it.upperBpm }).zip(colors)
+                val stops = if (d.zones.size < 2) emptyList() else d.zones.map { it.upperBpm.toDouble() }.zip(colors)
                 SeriesChart(
                     heart, d.spanSec, h.heart, "Heart rate during the workout, between $low and $high bpm.",
                     axis = { "${it.roundToInt()}" }, readout = { "${it.roundToInt()} bpm" }, stops = stops, leastRange = 30.0,
