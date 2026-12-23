@@ -15,10 +15,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: run, title: Running }
-          - { name: strength, title: Strength training }
-          - { name: run-noroute, title: Running }
-          - { name: run-noreveal, title: Running }
+          - { name: run, title: Running, gpu: swiftshader_indirect }
+          - { name: run-solid, title: Running, gpu: swiftshader_indirect }
+          - { name: run-nofill, title: Running, gpu: swiftshader_indirect }
+          - { name: run-swangle, title: Running, gpu: swangle_indirect }
+          - { name: strength-solid, title: Strength training, gpu: swiftshader_indirect }
     name: ${{ matrix.name }}
     defaults:
       run:
@@ -32,8 +33,8 @@ jobs:
         run: |
           F=app/src/main/java/app/baseline/ui/charts/WorkoutCharts.kt
           case "$VARIANT" in
-            run-noroute)  sed -i '/clipReveal(p) { drawPath(shape.path/d' $F; test "$(git diff --numstat | cut -f2)" = 1 ;;
-            run-noreveal) sed -i -E 's/val p = rememberGrow\(.*\)$/val p = 1f/' $F; test "$(git diff --numstat | cut -f2)" = 2 ;;
+            *-solid)  sed -i 's/if (stops.size < 2) SolidColor(color)/if (true) SolidColor(color)/' $F; test "$(git diff --numstat | cut -f2)" = 1 ;;
+            run-nofill) sed -i '/drawPath(s.fill, brush/d' $F; test "$(git diff --numstat | cut -f2)" = 1 ;;
           esac
           git diff
 
@@ -54,6 +55,8 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      - run: sudo apt-get install -y -q gdb >/dev/null
+
       - name: Build debug APK
         run: ./gradlew :app:assembleDebug --no-daemon
 
@@ -67,7 +70,7 @@ jobs:
           disable-animations: true
           cores: 4
           ram-size: 4096M
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -noaudio -no-boot-anim
           working-directory: android
           script: bash scripts/stress-page.sh "${{ matrix.title }}" 30
 
