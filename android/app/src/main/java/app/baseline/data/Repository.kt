@@ -164,6 +164,51 @@ class Repository(private val context: Context, private val store: SecureStore) {
         }
     }
 
+    private val workouts by lazy { WorkoutCache(File(context.cacheDir, "workouts")) }
+
+    /** One workout's series from memory, the private cache or bridge 0.8+; invented ones in the demo. Never throws. */
+    suspend fun workoutDetail(w: Workout): WorkoutLoad {
+        val settings = store.settings.first()
+        if (settings.demo) return withContext(Dispatchers.Default) { WorkoutLoad.Ready(DemoData.workoutDetail(w)) }
+        if (settings.hcOnly) return WorkoutLoad.Missing(NoDetail.HealthConnect)
+        val generation = workouts.generation()
+        val saved = withContext(Dispatchers.IO) { workouts.get(w.id) }
+        // A workout that was still syncing when it was saved has other times by now.
+        if (saved != null && saved.start == w.start && (w.end == null || saved.end == w.end)) return WorkoutLoad.Ready(saved)
+        if (_state.value.summary?.capabilities?.workout != true) return WorkoutLoad.Missing(NoDetail.OldBridge)
+        return try {
+            withContext(Dispatchers.IO) { fetchWorkout(settings.serverUrl, settings.token, w.id, generation) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: java.net.SocketTimeoutException) {
+            WorkoutLoad.Missing(NoDetail.Failed)
+        } catch (e: IOException) {
+            WorkoutLoad.Missing(NoDetail.Offline)
+        } catch (e: Exception) {
+            WorkoutLoad.Missing(NoDetail.Failed)
+        }
+    }
+
+    private fun fetchWorkout(baseUrl: String, token: String, id: String, generation: Int): WorkoutLoad {
+        val conn = openConnection("${baseUrl.trimEnd('/')}/api/v1/workout?id=${java.net.URLEncoder.encode(id, "UTF-8")}", token)
+        conn.readTimeout = 90_000
+        try {
+            return when (conn.responseCode) {
+                200 -> {
+                    val detail = Summary.json.decodeFromString(WorkoutDetail.serializer(), conn.inputStream.use { it.readBytes().decodeToString() })
+                    // Without heart rate the bridge may not have the watch's detail yet, so ask again next time.
+                    if (detail.heartRate.isNotEmpty()) workouts.put(detail, generation)
+                    WorkoutLoad.Ready(detail)
+                }
+                400, 404 -> WorkoutLoad.Missing(NoDetail.Unknown)
+                401 -> WorkoutLoad.Missing(NoDetail.Token)
+                else -> WorkoutLoad.Missing(NoDetail.Failed)
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     private val hc by lazy { app.baseline.health.HcSource(context) }
 
     /** Health Connect mode: read every other app's records into a summary (the caller holds the mutex). */
@@ -189,10 +234,12 @@ class Repository(private val context: Context, private val store: SecureStore) {
 
     fun clear() {
         cacheFile.delete(); metaFile.delete()
+        workouts.clear()
         _state.value = DataState()
     }
 
     suspend fun enterDemo() {
+        withContext(Dispatchers.IO) { workouts.clear() }
         _state.value = DataState(summary = DemoData.generate(), source = Source.Demo, fetchedAt = nowSec())
     }
 

@@ -15,16 +15,23 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import app.baseline.Model
 import app.baseline.data.AppSettings
 import app.baseline.data.DataState
 import app.baseline.data.DemoData
+import app.baseline.data.NoDetail
 import app.baseline.data.Summary
+import app.baseline.data.Workout
+import app.baseline.data.WorkoutLoad
 import app.baseline.insight.InsightEngine
 import app.baseline.ui.activity.ActivityScreen
+import app.baseline.ui.activity.WorkoutScreen
 import app.baseline.ui.body.BodyScreen
 import app.baseline.ui.common.StatusBarScrim
 import app.baseline.ui.sleep.SleepScreen
@@ -32,6 +39,8 @@ import app.baseline.ui.story.Metric
 import app.baseline.ui.story.StoryScreen
 import app.baseline.ui.theme.BaselineTheme
 import app.baseline.ui.today.TodayScreen
+import kotlinx.coroutines.awaitCancellation
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Rule
 import org.junit.Ignore
@@ -109,4 +118,55 @@ class ScreensRenderTest {
     @Ignore("BodyScreen's lab entries get LabsViewModel via viewModel(); checked on the emulator")
     @Test fun body() = shoot("body") { Surface { BodyScreen(demo, {}, {}) } }
     @Test fun move() = shoot("move") { Surface { ActivityScreen(demo, {}, {}) } }
+
+    /** The newest demo workout of [type], with [load] answering for the bridge. */
+    private fun shootWorkout(name: String, type: String, load: (Workout) -> WorkoutLoad = { WorkoutLoad.Ready(DemoData.workoutDetail(it)) }) {
+        val id = demo.data.summary!!.workouts.last { it.type == type }.id
+        shoot(name) { WorkoutScreen(demo, id, load = { load(it) }, onBack = {}) }
+    }
+
+    @Test @Config(qualifiers = "w400dp-h2400dp-night-xhdpi")
+    fun workoutRun() {
+        shootWorkout("workout-run", "running")
+        rule.onNodeWithContentDescription("The shape of your route", substring = true).assertExists()
+        rule.onNodeWithContentDescription("Heart rate during the workout", substring = true).assertExists()
+        rule.onNodeWithText("Splits").assertExists()
+        rule.onNodeWithText("Elevation").performClick()
+        rule.onNodeWithContentDescription("Elevation during the workout", substring = true).assertExists()
+    }
+
+    @Test @Config(qualifiers = "w400dp-h2400dp-night-xhdpi")
+    fun workoutStrength() {
+        shootWorkout("workout-strength", "strength_training")
+        rule.onNodeWithContentDescription("Heart rate during the workout", substring = true).assertExists()
+        rule.onNodeWithText("Time in each zone").assertExists()
+        rule.onNodeWithText("Elevation").assertDoesNotExist()
+        rule.onNodeWithText("Splits").assertDoesNotExist()
+    }
+
+    @Test fun workoutLoading() {
+        rule.setContent {
+            BaselineTheme(mode = "dark", dynamic = false) {
+                WorkoutScreen(demo, demo.data.summary!!.workouts.last { it.type == "strength_training" }.id, load = { awaitCancellation() }, onBack = {})
+            }
+        }
+        rule.onNodeWithContentDescription("Loading the heart rate graph").assertExists()
+        rule.onNodeWithText("Avg heart").assertExists()
+    }
+
+    @Test fun workoutOffline() {
+        var asked = 0
+        shootWorkout("workout-offline", "running") { asked++; WorkoutLoad.Missing(NoDetail.Offline) }
+        rule.onNodeWithText("Distance").assertExists()
+        rule.onNodeWithText(NoDetail.Offline.message).assertExists()
+        rule.onNodeWithText("Try again").performClick()
+        rule.waitForIdle()
+        assertEquals(2, asked)
+    }
+
+    @Test fun workoutOldBridge() {
+        shootWorkout("workout-old-bridge", "strength_training") { WorkoutLoad.Missing(NoDetail.OldBridge) }
+        rule.onNodeWithText(NoDetail.OldBridge.message).assertExists()
+        rule.onNodeWithText("Try again").assertDoesNotExist()
+    }
 }

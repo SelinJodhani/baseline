@@ -9,6 +9,8 @@ import app.baseline.data.DemoData
 import app.baseline.data.Journal
 import app.baseline.data.LifeMode
 import app.baseline.data.Repository
+import app.baseline.data.Workout
+import app.baseline.data.WorkoutLoad
 import app.baseline.insight.Focus
 import app.baseline.notify.Notifier
 import app.baseline.insight.InsightEngine
@@ -108,6 +110,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             baseline.healthSync.kick()
         }
     }
+
+    /** The series behind one workout, for its page. */
+    suspend fun workoutDetail(w: Workout): WorkoutLoad = repo.workoutDetail(w)
 
     /** Pull from the Zepp cloud through the bridge (when allowed), then refresh. */
     fun syncNow() = viewModelScope.launch {

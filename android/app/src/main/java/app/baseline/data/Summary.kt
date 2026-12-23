@@ -38,6 +38,8 @@ data class Capabilities(
     val samples: Boolean = false,
     /** Bridge 0.7+: days carry Zepp's nightly skin-temperature deviation (`skinTempDelta`). */
     val skinTemp: Boolean = false,
+    /** Bridge 0.8+: `/api/v1/workout` serves one workout with its series ([WorkoutDetail]). */
+    val workout: Boolean = false,
 )
 
 @Serializable
@@ -159,6 +161,8 @@ data class Workout(
     val steps: Double? = null,
     val elevationGainM: Double? = null,
     val zoneSeconds: List<Int>? = null,
+    /** Bridge 0.8+: time without pauses. */
+    val movingSec: Int? = null,
 ) {
     val durationMin: Double? get() = end?.let { (it - start) / 60.0 }
 }
