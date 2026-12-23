@@ -261,9 +261,6 @@ object SeriesMath {
         return generateSequence(kotlin.math.ceil(lo / step) * step) { it + step }.takeWhile { it <= hi }.toList()
     }
 
-    /** The middle of each zone, from the limits they end at. */
-    fun zoneMiddles(upper: List<Int>): List<Double> = upper.mapIndexed { i, u -> if (i == 0) u - 10.0 else (upper[i - 1] + u) / 2.0 }
-
     fun timeLabel(sec: Int): String {
         val m = sec / 60
         return when { m == 0 -> "0"; m < 60 -> "$m min"; m % 60 == 0 -> "${m / 60} h"; else -> "${m / 60}h ${(m % 60).toString().padStart(2, '0')}" }
