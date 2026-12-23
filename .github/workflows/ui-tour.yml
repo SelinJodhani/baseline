@@ -1,22 +1,41 @@
 name: UI tour (emulator)
 
+# Diagnosis only (branch diag/run-page), never merged: which part of the run page takes the emulator down?
 on:
-  pull_request:
-    paths: ['android/**', '.github/workflows/ui-tour.yml']
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  tour:
+  stress:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: run, title: Running }
+          - { name: strength, title: Strength training }
+          - { name: run-noroute, title: Running }
+          - { name: run-noreveal, title: Running }
+    name: ${{ matrix.name }}
     defaults:
       run:
         working-directory: android
     steps:
       - uses: actions/checkout@v4
+
+      - name: Make the variant
+        env:
+          VARIANT: ${{ matrix.name }}
+        run: |
+          F=app/src/main/java/app/baseline/ui/charts/WorkoutCharts.kt
+          case "$VARIANT" in
+            run-noroute)  sed -i '/clipReveal(p) { drawPath(shape.path/d' $F; test "$(git diff --numstat | cut -f2)" = 1 ;;
+            run-noreveal) sed -i -E 's/val p = rememberGrow\(.*\)$/val p = 1f/' $F; test "$(git diff --numstat | cut -f2)" = 2 ;;
+          esac
+          git diff
 
       - uses: actions/setup-java@v4
         with:
@@ -38,7 +57,7 @@ jobs:
       - name: Build debug APK
         run: ./gradlew :app:assembleDebug --no-daemon
 
-      - name: Run UI tour on a Pixel emulator
+      - name: Open the page 30 times
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -50,12 +69,15 @@ jobs:
           ram-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           working-directory: android
-          script: bash scripts/ui-tour.sh
+          script: bash scripts/stress-page.sh "${{ matrix.title }}" 30
 
-      - name: Upload screenshots
+      - name: Keep the emulator's own crash report
         if: always()
-        uses: actions/upload-artifact@v4
+        run: mkdir -p ui-tour && sudo cp -r /tmp/android-runner ui-tour/emulator-crash 2>/dev/null; sudo chown -R "$USER" ui-tour; du -sh ui-tour
+
+      - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: ui-tour
+          name: stress-${{ matrix.name }}
           path: android/ui-tour/
           if-no-files-found: ignore
