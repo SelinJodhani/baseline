@@ -327,7 +327,7 @@ private fun ZonesCard(zones: List<WorkoutStory.Zone>) {
             val minutes = (z.seconds / 60.0).roundToInt()
             val time = if (z.seconds > 0 && minutes == 0) "<1m" else Fmt.duration(minutes)
             BarRow(z.seconds / most.toFloat(), colors[i], time, 56.sp, if (time == "<1m") "${z.name}, less than a minute" else "${z.name}, $time") {
-                Text(z.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(scaled(82.sp)))
+                Text(z.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(scaled(90.sp)))
             }
         }
     }
@@ -357,7 +357,7 @@ private fun SplitsCard(splits: List<WorkoutSplit>, ride: Boolean) {
                 if (s.partial) "Last $name kilometres" else "Kilometre $name", if (ride) "$value kilometres per hour" else "$value per kilometre", bpm?.let { "$it bpm" },
             ).joinToString(", ")
             BarRow(share, if (s === best || best == null) color else color.copy(alpha = .55f), bpm?.toString().orEmpty(), if (heart) 34.sp else 0.sp, spoken) {
-                Text(name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(scaled(28.sp)))
+                Text(name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(scaled(34.sp)))
                 Text(value, style = MaterialTheme.typography.bodyMedium.merge(Numeric), modifier = Modifier.width(scaled(46.sp)))
             }
         }

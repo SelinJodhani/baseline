@@ -221,7 +221,7 @@ class InsightEngineTest {
     }
 
     @Test fun demoDataProducesAFullPicture() {
-        val i = InsightEngine(DemoData.generate(LocalDate.now(), zone), settings).compute()
+        val i = InsightEngine(DemoData.generate(today, zone), settings, now).compute()
         assertNotNull(i.readiness.score)
         assertNotNull(i.hrv.baseline)
         assertNotNull(i.activity.load)
